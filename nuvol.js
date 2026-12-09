@@ -1,0 +1,211 @@
+// Dades compartides de la colla a Supabase.
+// L'app treballa amb l'objecte E com sempre; aquí es parteix en registres petits (un per element i,
+// per a les coses de cada persona, un per persona), es comparen amb els del servidor i només
+// s'envien els que han canviat. Els canvis dels altres arriben en directe.
+const NUVOL = {
+  db: null, base: new Map(), persona: null, canal: null, enviant: Promise.resolve(),
+  get actiu() { return !!window.SUPABASE_CONFIG?.url; },
+};
+const LOCAL = 'pastorets-local-v1'; // el que és només d'aquest mòbil (comptes de Google, edicions dels fulls…)
+const CAMPS_LOCALS = ['edicions', 'filesNoves', 'comptes', 'connectats'];
+
+const clau = (col, id) => `${col}/${id}`;
+// Comparació estable: el servidor torna les claus del JSON en un altre ordre.
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null);
+
+function esclata(E) {
+  const r = new Map();
+  const posa = (col, id, dades, persona = null) => r.set(clau(col, id), { col, id, persona, dades });
+  E.persones.forEach(p => { const { id, ...d } = p; posa('persona', id, d); });
+  E.actes.forEach(a => {
+    const { id, resposta, llista, ...d } = a;
+    posa('acte', id, { ...d, teLlista: !!llista });
+    Object.entries(resposta || {}).forEach(([pid, v]) => posa('resposta', `${id}|${pid}`, { acte: id, v }, pid));
+    Object.entries(llista || {}).forEach(([pid, v]) => posa('llista', `${id}|${pid}`, { acte: id, v }));
+  });
+  E.enquestes.forEach(e => {
+    const { id, opcions, ...d } = e;
+    posa('enquesta', id, { ...d, opcions: opcions.map(({ vots, ...o }) => o) });
+    opcions.forEach(o => o.vots.forEach(pid => posa('vot', `${id}|${o.id}|${pid}`, { enquesta: id, opcio: o.id }, pid)));
+  });
+  E.avisos.forEach(a => { const { id, ...d } = a; posa('avis', id, d); });
+  E.quotes.forEach(q => {
+    const { id, estat, ...d } = q;
+    posa('quota', id, d);
+    Object.entries(estat || {}).forEach(([pid, v]) => posa('pagament', `${id}|${pid}`, { quota: id, v }, pid));
+  });
+  Object.entries(E.pals || {}).forEach(([pid, n]) => { if (n) posa('pal', pid, { v: n }, pid); });
+  posa('config', 'funcions', E.funcions);
+  posa('config', 'fonts', FONTS);
+  posa('config', 'docs', DOCS);
+  return r;
+}
+
+function ajunta(regs, local) {
+  const de = col => [...regs.values()].filter(r => r.col === col);
+  const persones = de('persona').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (a.num || 0) - (b.num || 0));
+  const actes = de('acte').map(r => { const { teLlista, ...d } = r.dades; return { id: r.id, ...d, resposta: {}, ...(teLlista ? { llista: {} } : {}) }; });
+  const acte = Object.fromEntries(actes.map(a => [a.id, a]));
+  de('resposta').forEach(r => { if (acte[r.dades.acte]) acte[r.dades.acte].resposta[r.persona] = r.dades.v; });
+  de('llista').forEach(r => { const a = acte[r.dades.acte]; if (a) (a.llista ||= {})[r.id.split('|')[1]] = r.dades.v; });
+  const enquestes = de('enquesta').map(r => ({ id: r.id, ...r.dades, opcions: r.dades.opcions.map(o => ({ ...o, vots: [] })) }));
+  const enq = Object.fromEntries(enquestes.map(e => [e.id, e]));
+  de('vot').forEach(r => enq[r.dades.enquesta]?.opcions.find(o => o.id === r.dades.opcio)?.vots.push(r.persona));
+  const quotes = de('quota').map(r => ({ id: r.id, ...r.dades, estat: {} }));
+  const quo = Object.fromEntries(quotes.map(q => [q.id, q]));
+  de('pagament').forEach(r => { if (quo[r.dades.quota]) quo[r.dades.quota].estat[r.persona] = r.dades.v; });
+  const pals = Object.fromEntries(de('pal').map(r => [r.persona, r.dades.v]));
+  const cfg = id => regs.get(clau('config', id))?.dades;
+  const fonts = cfg('fonts'), docs = cfg('docs');
+  if (fonts) FONTS.splice(0, FONTS.length, ...(fonts.llista || fonts));
+  if (docs) DOCS.splice(0, DOCS.length, ...(docs.llista || docs));
+  return {
+    ...Object.fromEntries(CAMPS_LOCALS.map(k => [k, local[k] || {}])),
+    jo: NUVOL.persona, origen: 'nuvol',
+    persones, actes, enquestes, quotes, pals,
+    avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
+    funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
+  };
+}
+
+// Envia al servidor el que ha canviat respecte de l'última versió coneguda.
+function puja() {
+  if (!NUVOL.persona) return;
+  const ara = esclata(E), canvis = [], esborrats = [];
+  ara.forEach((r, k) => { const b = NUVOL.base.get(k); if (!b || canon(b.dades) !== canon(r.dades) || (b.persona || null) !== (r.persona || null)) canvis.push(r); });
+  NUVOL.base.forEach((r, k) => { if (!ara.has(k)) esborrats.push(r); });
+  if (!canvis.length && !esborrats.length) return;
+  canvis.forEach(r => NUVOL.base.set(clau(r.col, r.id), r));
+  esborrats.forEach(r => NUVOL.base.delete(clau(r.col, r.id)));
+  NUVOL.enviant = NUVOL.enviant.then(async () => {
+    let error = null;
+    if (canvis.length) ({ error } = await NUVOL.db.from('registres').upsert(canvis.map(({ col, id, persona, dades }) => ({ col, id, persona, dades }))));
+    for (const col of new Set(esborrats.map(r => r.col))) {
+      if (error) break;
+      ({ error } = await NUVOL.db.from('registres').delete().eq('col', col).in('id', esborrats.filter(r => r.col === col).map(r => r.id)));
+    }
+    if (error) { toast(/row-level|permission/i.test(error.message) ? 'Això només ho poden canviar els caps' : 'No s\'ha pogut desar: comprova la connexió'); await baixa(); }
+  });
+}
+
+async function baixa() {
+  const { data, error } = await NUVOL.db.from('registres').select('col,id,persona,dades');
+  if (error) throw error;
+  NUVOL.base = new Map(data.map(r => [clau(r.col, r.id), r]));
+  E = ajunta(NUVOL.base, llegeixLocal());
+  pinta(false);
+}
+
+function llegeixLocal() { try { return JSON.parse(localStorage.getItem(LOCAL)) || {}; } catch { return {}; } }
+function desaLocal() { localStorage.setItem(LOCAL, JSON.stringify(Object.fromEntries(CAMPS_LOCALS.map(k => [k, E[k]])))); }
+
+function escolta() {
+  let espera;
+  NUVOL.canal = NUVOL.db.channel('registres')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'registres' }, p => {
+      const r = p.new?.col ? p.new : p.old;
+      if (p.eventType === 'DELETE') NUVOL.base.delete(clau(r.col, r.id)); else NUVOL.base.set(clau(r.col, r.id), r);
+      clearTimeout(espera);
+      espera = setTimeout(() => {
+        // No repintem si algú està escrivint.
+        if (document.activeElement?.matches('input, textarea')) return;
+        const y = scrollY; E = ajunta(NUVOL.base, llegeixLocal()); pinta(false); scrollTo({ top: y });
+      }, 250);
+    })
+    .subscribe();
+}
+
+// ---------- Entrar amb el codi ----------
+function pantallaEntrada(missatge = '') {
+  document.body.classList.add('sense-sessio');
+  $('.marca span').textContent = 'Ball de Pastorets';
+  $('#vista').innerHTML = `<div class="pantalla-entrada">
+      <img src="icona.svg" alt="" width="84" height="84">
+      <h1>Pastorets de Ribes</h1>
+      <p class="sub">L'app de la colla. Per entrar, escriu el codi que t'ha enviat un cap de colla.</p>
+      <input id="codi" class="camp" maxlength="6" autocomplete="one-time-code" autocapitalize="characters" placeholder="Codi de 6 lletres" aria-label="Codi d'invitació">
+      <button class="boto" id="entra" style="width:100%">Entra</button>
+      ${missatge ? `<p class="error-entrada">${esc(missatge)}</p>` : ''}
+      <p class="minuscul">No tens codi? Demana'l a un cap de colla.</p>
+    </div>`;
+  $('#menu').innerHTML = '';
+  const camp = $('#codi');
+  camp.addEventListener('keydown', e => { if (e.key === 'Enter') $('#entra').click(); });
+  $('#entra').onclick = () => entraAmbCodi(camp.value);
+}
+
+async function entraAmbCodi(codi) {
+  codi = String(codi || '').trim().toUpperCase();
+  if (codi.length !== 6) return pantallaEntrada('El codi té 6 lletres o números.');
+  try {
+    if (!(await NUVOL.db.auth.getSession()).data.session) {
+      const { error } = await NUVOL.db.auth.signInAnonymously();
+      if (error) throw error;
+    }
+    const { data, error } = await NUVOL.db.rpc('entra', { p_codi: codi });
+    if (error) return pantallaEntrada(/incorrecte/i.test(error.message) ? 'Aquest codi no és correcte o ja no funciona.' : 'No s\'ha pogut entrar. Comprova la connexió.');
+    NUVOL.persona = data;
+    history.replaceState(null, '', location.pathname);
+    await comença();
+  } catch { pantallaEntrada('No s\'ha pogut entrar. Comprova la connexió.'); }
+}
+
+async function comença() {
+  document.body.classList.remove('sense-sessio');
+  await baixa();
+  if (!E.persones.some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
+  escolta();
+  toast(`Hola, ${jo().nom}!`);
+  // Si ja havia donat permís, es torna a apuntar (per si ha canviat de sessió o de clau).
+  if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
+}
+
+async function arrencaNuvol() {
+  NUVOL.db = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.clau, { auth: { persistSession: true, autoRefreshToken: true } });
+  const codiEnllaç = (location.hash.match(/entra=([A-Z0-9]{6})/i) || [])[1];
+  const { data: { session } } = await NUVOL.db.auth.getSession();
+  if (codiEnllaç) return entraAmbCodi(codiEnllaç);
+  if (!session) return pantallaEntrada();
+  const { data } = await NUVOL.db.from('usuaris').select('persona').maybeSingle();
+  if (!data) return pantallaEntrada();
+  NUVOL.persona = data.persona;
+  try { await comença(); } catch { $('#vista').innerHTML = '<section class="carta"><p class="buit">No s\'han pogut carregar les dades. Comprova la connexió i torna-ho a provar.</p></section>'; }
+}
+
+// Invitacions: un cap genera el codi d'un membre i l'envia per WhatsApp.
+async function convida(pid) {
+  const { data, error } = await NUVOL.db.rpc('nou_codi', { p_persona: pid });
+  if (error) { toast('No s\'ha pogut crear la invitació'); return null; }
+  return data;
+}
+const enllaçInvitacio = codi => `${location.origin}${location.pathname}#entra=${codi}`;
+
+// Arrencada.
+if (NUVOL.actiu) arrencaNuvol(); else pinta();
+
+// ---------- Notificacions push ----------
+const bytesClau = b64 => {
+  const p = '='.repeat((4 - b64.length % 4) % 4), s = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+};
+
+async function subscriuPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Aquest navegador no admet notificacions');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { data, error } = await NUVOL.db.functions.invoke('notifica', { method: 'GET' });
+    if (error || !data?.publica) throw error || new Error('Sense clau');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesClau(data.publica) });
+  }
+  const { data: { session } } = await NUVOL.db.auth.getSession();
+  const { error } = await NUVOL.db.from('subscripcions').upsert({ endpoint: sub.endpoint, uid: session.user.id, persona: NUVOL.persona, dades: sub.toJSON() });
+  if (error) throw error;
+}
+
+async function enviaPush(titol, text) {
+  const { error } = await NUVOL.db.functions.invoke('notifica', { body: { titol, text } });
+  if (error) toast("L'avís s'ha desat, però no s'ha pogut enviar la notificació");
+}
