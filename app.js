@@ -303,7 +303,7 @@ function vistaInici() {
   return `
     <div class="salutacio"><h1>${salutacio()}, ${esc(p.nom)}</h1><p>${maj(new Date().toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}${p.cap ? ' · <span class="xip or">Cap de colla</span>' : ''}</p></div>
     ${cartaPrimersPassos()}
-    ${p.cap ? cartaJustificacions() : ''}
+    ${p.cap ? cartaJustificacions() + cartaPendentsFull() : ''}
     ${prop ? heroiActe(prop) : `<section class="heroi">
       <span class="etiq">Proper assaig</span>
       <div class="heroi-cap"><div class="calendari"><div class="mes">?</div><div class="num">–</div></div>
@@ -1062,6 +1062,32 @@ function estatJustificacio(aid, pid) {
     : pj.estat === 'rebutjada' ? `<span class="xip vermell">Un cap no l'ha aprovada</span>`
     : `<span class="xip or">${ic('rellotge')} Justificació per aprovar${quan}</span>`;
 }
+// Assajos amb la llista ja passada on una justificació aprovada encara surt com a falta (al full i a l'app).
+function actesJustSenseFull(k) {
+  const p = k.split('|')[1];
+  return E.actes.filter(x => x.llista && periodeJust(x.id, p)?.clau === k && x.llista[p] === false);
+}
+async function aplicaJustAlFull(k, estat) {
+  const p = k.split('|')[1], motiu = periodeJust(k.split('|')[0], p)?.motiu;
+  for (const a of E.actes.filter(x => x.llista && periodeJust(x.id, p)?.clau === k && x.llista[p] !== true)) {
+    a.llista[p] = estat === 'aprovada' ? 'just' : false;
+    if (estat === 'aprovada') (a.llistaText ||= {})[p] = motiu; else delete a.llistaText?.[p];
+    if (nuvolActiu() && potEscriureFull(FONTS[0]?.doc)) await escriuLlistaAlFull(a).catch(() => toast("No s'ha pogut desar al full"));
+  }
+}
+function cartaPendentsFull() {
+  const pendents = Object.entries(E.justificacions).filter(([k, e]) => e === 'aprovada' && persona(k.split('|')[1]) && actesJustSenseFull(k).length);
+  if (!pendents.length) return '';
+  return `<section class="carta"><h3 style="margin:0 0 4px">Justificacions pendents al full</h3>
+    <p class="minuscul" style="margin:0 0 10px">Estan aprovades, però aquests assajos ja tenien la llista passada i al full encara surten com a falta. Cal un compte de Google que pugui editar el full.</p>
+    ${pendents.map(([k]) => {
+      const p = k.split('|')[1], pj = periodeJust(k.split('|')[0], p), n = actesJustSenseFull(k).length;
+      return `<div class="fila-l" style="padding:10px 0;align-items:flex-start">${av(p)}<span class="cos"><strong>${esc(nom(p))}: ${esc(pj?.motiu || '')}</strong>
+        <span class="minuscul">${n} ${n === 1 ? 'assaig' : 'assajos'} per desar al full</span>
+        <span class="fila" style="gap:8px;margin-top:8px"><button class="boto petit" data-act="just-al-full" data-k="${k}">${ic('ok')} Desa-ho al full</button></span></span></div>`;
+    }).join('')}</section>`;
+}
+
 function cartaJustificacions() {
   const peticions = [];
   E.actes.forEach(a => Object.entries(a.resposta).forEach(([pid, r]) => {
@@ -1373,20 +1399,28 @@ const accions = {
   justifica: async d => {
     const claus = d.k.split(','), estat = d.e;
     let pid, motiu;
+    let senseFullN = 0;
     for (const k of claus) {
       const [aid, p] = k.split('|'); pid = p;
       E.justificacions[k] = estat;
       motiu = E.actes.find(x => x.id === aid)?.resposta[p]?.motiu || motiu;
       // Els assajos del període on ja s'havia passat llista passen a justificat (o tornen a falta), també al full.
-      for (const a of E.actes.filter(x => x.llista && periodeJust(x.id, p)?.clau === k && x.llista[p] !== true)) {
-        a.llista[p] = estat === 'aprovada' ? 'just' : false;
-        if (estat === 'aprovada') (a.llistaText ||= {})[p] = motiu; else delete a.llistaText?.[p];
-        if (nuvolActiu() && potEscriureFull(FONTS[0]?.doc)) await escriuLlistaAlFull(a).catch(() => toast("No s'ha pogut desar al full"));
-      }
+      // El full mana: si aquest compte no el pot editar, no es toca la llista (la sincronització la desfaria)
+      // i queda «pendent al full» perquè ho desi un cap que el pugui editar.
+      if (nuvolActiu() && !potEscriureFull(FONTS[0]?.doc)) { senseFullN += actesJustSenseFull(k).length; continue; }
+      await aplicaJustAlFull(k, estat);
     }
     toast(estat === 'aprovada' ? 'Justificació aprovada' : 'Justificació rebutjada');
     notifica(estat === 'aprovada' ? 'Falta justificada' : 'Justificació no aprovada',
       estat === 'aprovada' ? `T'hem aprovat la justificació: ${motiu}.` : `Un cap no ha aprovat la justificació (${motiu}). Si no hi pots anar, parla-hi.`, [pid], 'avis');
+    // Després de l'avís al membre, perquè no el tapi.
+    if (senseFullN) toast(`Aprovada, però ${senseFullN === 1 ? "aquell assaig ja tenia" : `${senseFullN} assajos ja tenien`} la llista passada: perquè surti justificat al full, ho ha de desar algú amb un compte que el pugui editar.`);
+    return true;
+  },
+  'just-al-full': async d => {
+    if (senseFull(FONTS[0]?.doc, 'la justificació es desa al full')) return false;
+    await aplicaJustAlFull(d.k, 'aprovada');
+    toast('Desat al full: ara surt com a justificat');
     return true;
   },
   temporada: d => {
