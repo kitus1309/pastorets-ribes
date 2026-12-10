@@ -127,6 +127,8 @@ function desa() {
 // ---------- Ajudes ----------
 // Cada temporada té la seva colla: a E.persones hi ha qui surt a la pestanya de la temporada actual;
 // la resta (d'altres temporades) és a E.altres, perquè els noms de l'historial es continuïn veient.
+// Ordre de la colla: els caps a dalt i, després, per ordre alfabètic.
+const ordreColla = (a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0) || a.nom.localeCompare(b.nom, 'ca', { sensitivity: 'base' });
 const totes = () => [...E.persones, ...(E.altres || [])];
 const jo = () => totes().find(p => p.id === E.jo);
 const persona = id => totes().find(p => p.id === id);
@@ -1236,13 +1238,13 @@ function seccioColla() {
   return `<div class="seccio"><h2>La colla (${E.persones.length})</h2>${cap ? `<button class="enllac" data-act="importa-colla">Importa-la del full</button>` : ''}</div>
     ${cap ? resumDispositius() : ''}
     ${ui.invitacio ? cartaInvitacio() : ''}
-    <div class="files">${E.persones.map(x => ui.confirma === 'persona:' + x.id ? `<div class="fila-l fila-confirma">${av(x.id)}
+    <div class="files">${[...E.persones].sort(ordreColla).map(x => ui.confirma === 'persona:' + x.id ? `<div class="fila-l fila-confirma">${av(x.id)}
         <span class="cos"><strong>Vols treure ${esc(x.nom)} de la colla?</strong><span class="minuscul">Se li tancarà la sessió a l'app.</span></span>
         <span class="confirma-elim"><button class="boto petit perill segur" data-act="elimina" data-t="persona" data-id="${x.id}">Treu-lo</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span></div>`
       : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num || (cap && fun('pals')) ? `<span class="minuscul">${[x.num ? `Núm. ${x.num}` : '', cap && fun('pals') ? palsDe(x.id) : ''].filter(Boolean).join(' · ')}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
+      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
           <button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>

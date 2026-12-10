@@ -52,7 +52,7 @@ function esclata(E) {
 
 function ajunta(regs, local) {
   const de = col => [...regs.values()].filter(r => r.col === col);
-  const persones = de('persona').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (a.num || 0) - (b.num || 0));
+  const persones = de('persona').map(r => ({ id: r.id, ...r.dades })).sort(ordreColla);
   const actes = de('acte').map(r => { const { teLlista, ...d } = r.dades; return { id: r.id, ...d, resposta: {}, ...(teLlista ? { llista: {} } : {}) }; });
   const acte = Object.fromEntries(actes.map(a => [a.id, a]));
   de('resposta').forEach(r => { if (acte[r.dades.acte]) acte[r.dades.acte].resposta[r.persona] = r.dades.v; });
