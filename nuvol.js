@@ -223,8 +223,14 @@ async function verificaCap(silenciós = false) {
   if (!NUVOL.persona || typeof gTeToken !== 'function' || !gTeToken()) return;
   const abans = !!jo()?.cap;
   const { data } = await NUVOL.db.functions.invoke('full', { body: { verifica: true, googleToken: G.token } }).catch(() => ({}));
-  if (!data || (data.cap !== true && data.cap !== false)) return;
-  if (!silenciós || data.cap !== abans) toast(data.cap ? "Pots editar el full: tens permisos de cap de colla" : "El teu compte no pot editar el full: no tens permisos de cap");
+  if (!data || (data.editor !== true && data.editor !== false)) return;
+  const c = compte(), editorAbans = c?.editor;
+  if (c) { c.editor = data.editor; desa(); }
+  if (!silenciós || data.editor !== editorAbans) {
+    if (data.editor) toast(abans ? "El teu compte de Google pot editar el full" : "Pots editar el full: tens permisos de cap de colla");
+    else toast("El teu compte de Google només pot veure el full: el que es desa als fulls no ho podràs fer");
+  }
+  pinta(false);
 }
 
 async function arrencaNuvol() {

@@ -259,11 +259,13 @@ async function verifica(req: Request, googleToken: string) {
   if (r.status === 404) return json({ cap: null, motiu: "tria-el-full" });
   if (!r.ok) return json({ error: `Google ${r.status}` }, 400);
   const pot = !!(await r.json())?.capabilities?.canEdit;
+  // Poder editar el full fa cap de colla; no poder-lo editar no treu ningú de cap (ser cap és un rol de l'app,
+  // que decideixen els caps). Sense permís d'edició, el que es desa als fulls no es pot fer.
   const { data: p } = await admin.from("registres").select("dades").eq("col", "persona").eq("id", usuari.persona).maybeSingle();
-  if (p && !!p.dades?.cap !== pot) {
+  if (p && pot && !p.dades?.cap) {
     await admin.from("registres").update({ dades: { ...p.dades, cap: pot } }).eq("col", "persona").eq("id", usuari.persona);
   }
-  return json({ cap: pot });
+  return json({ cap: pot, editor: pot });
 }
 
 Deno.serve(async (req) => {

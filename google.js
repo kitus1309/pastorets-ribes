@@ -34,7 +34,8 @@ async function gDelServidor() {
   } else {
     G.token = data.accessToken; G.caduca = Date.now() + (data.expiresIn || 3600) * 1000;
     sessionStorage.setItem('g-token', JSON.stringify({ token: G.token, caduca: G.caduca }));
-    (E.comptes ||= {})[E.jo] = { correu: data.correu, fulls: data.fulls || [] };
+    const vell = compte();
+    (E.comptes ||= {})[E.jo] = { correu: data.correu, fulls: data.fulls || [], ...(vell?.correu === data.correu && 'editor' in vell ? { editor: vell.editor } : {}) };
   }
   if (JSON.stringify(compte() || null) !== abans) {
     desa(); Object.keys(dadesFull).forEach(k => delete dadesFull[k]);

@@ -971,7 +971,7 @@ async function escriuPersonaAlFull(accio, nomVell, nomNou) {
 // Abans de tocar la colla: amb el núvol, cal el compte de Google (els canvis van primer al full).
 async function colla(accio, nomVell, nomNou) {
   if (!nuvolActiu()) return true;
-  if (!gConnectat(FONTS[0]?.doc)) { toast("Connecta el teu compte de Google: la colla també es canvia al full"); accions['ves-connecta'](); return false; }
+  if (senseFull(FONTS[0]?.doc, 'la colla també es canvia al full')) return false;
   try { await escriuPersonaAlFull(accio, nomVell, nomNou); return true; }
   catch (e) { toast(e.status === 403 ? 'El teu compte no pot editar el full' : "No s'ha pogut canviar al full. Torna-ho a provar."); return false; }
 }
@@ -1024,7 +1024,7 @@ async function canviaPagament(qid, pid, pagat) {
   const q = E.quotes.find(x => x.id === qid);
   const eco = FONTS.find(x => x.id === 'economia');
   if (nuvolActiu() && eco) {
-    if (!gConnectat(eco.doc)) { toast("Connecta el teu compte de Google i tria el full d'economia: els pagaments es desen al full"); accions['ves-connecta'](); return false; }
+    if (senseFull(eco.doc, "tria el full d'economia: els pagaments es desen al full")) return false;
     try { await escriuPagamentAlFull(q, pid, pagat); }
     catch (e) { toast(e.ple ? "Al bloc d'aquest concepte del full no hi cap ningú més: afegeix-hi una fila" : e.status === 403 ? "El teu compte no pot editar el full d'economia" : "No s'ha pogut desar al full. Torna-ho a provar."); return true; }
   }
@@ -1203,6 +1203,14 @@ function seccioColla() {
 // Al prototip, l'inici de sessió és simulat.
 const compte = (pid = E.jo) => E.comptes?.[pid];
 
+// El que es desa als fulls demana un compte de Google que els pugui editar (ser cap de l'app no n'hi ha prou).
+const potEscriureFull = doc => gConnectat(doc) && compte()?.editor !== false;
+function senseFull(doc, text) {
+  if (!gConnectat(doc)) { toast(`Connecta el teu compte de Google: ${text}`); accions['ves-connecta'](); return true; }
+  if (compte()?.editor === false) { toast(`El teu compte de Google (${compte().correu}) només pot veure el full. Per a això cal un compte que el pugui editar.`); return true; }
+  return false;
+}
+
 function seccioConnecta() {
   const p = jo(), c = compte();
   const cos = `<section class="carta">
@@ -1210,7 +1218,7 @@ function seccioConnecta() {
           <span class="minuscul" style="display:block">${esc(c.correu)}</span></div>
           <button class="boto petit fantasma" data-act="desconnecta-google">Desconnecta</button></div>
         ${G.actiu ? `<div style="margin-top:12px">${FONTS.map(f => `<div class="fila-l" style="padding:10px 0"><span class="icona-q ${gConnectat(f.doc) ? 'verd' : 'or'}">${ic(gConnectat(f.doc) ? 'ok' : f.icona)}</span>
-          <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${gConnectat(f.doc) ? 'Connectat: els canvis es desen al full amb el teu compte' : 'Encara no l’has triat'}</span></span></div>`).join('')}</div>
+          <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${!gConnectat(f.doc) ? 'Encara no l’has triat' : c.editor === false && f.doc === FONTS[0]?.doc ? 'Només de lectura: aquest compte no el pot editar' : 'Connectat: els canvis es desen al full amb el teu compte'}</span></span></div>`).join('')}</div>
           ${ui.enllacGoogle && nuvolActiu() ? `<a class="boto sec" style="width:100%;margin-top:10px;display:block;text-align:center;box-sizing:border-box" href="${esc(ui.enllacGoogle.obre)}" target="_blank" rel="noopener">Obre el navegador per triar els fulls</a>`
             : `<button class="boto sec" style="width:100%;margin-top:10px" data-act="tria-fulls">${ic('arxiu')} Tria els fulls de la colla</button>`}
           <p class="minuscul" style="margin:8px 0 0">Si el teu compte només pot veure un full, Google no et deixarà desar-hi canvis i t'ho direm.</p>`
@@ -1373,7 +1381,7 @@ const accions = {
       for (const a of E.actes.filter(x => x.llista && periodeJust(x.id, p)?.clau === k && x.llista[p] !== true)) {
         a.llista[p] = estat === 'aprovada' ? 'just' : false;
         if (estat === 'aprovada') (a.llistaText ||= {})[p] = motiu; else delete a.llistaText?.[p];
-        if (nuvolActiu() && gConnectat(FONTS[0]?.doc)) await escriuLlistaAlFull(a).catch(() => toast("No s'ha pogut desar al full"));
+        if (nuvolActiu() && potEscriureFull(FONTS[0]?.doc)) await escriuLlistaAlFull(a).catch(() => toast("No s'ha pogut desar al full"));
       }
     }
     toast(estat === 'aprovada' ? 'Justificació aprovada' : 'Justificació rebutjada');
@@ -1390,7 +1398,7 @@ const accions = {
     const n = (ui.novaTemp || '').trim();
     if (!n) return toast('Posa el nom de la temporada, per exemple “Sant Pere 2027”'), true;
     if (FONTS[0].fulls.includes(n)) return toast('Aquesta temporada ja existeix'), true;
-    if (!gConnectat(FONTS[0]?.doc)) { toast("Connecta el teu compte de Google: la temporada es crea al full"); accions['ves-connecta'](); return false; }
+    if (senseFull(FONTS[0]?.doc, 'la temporada es crea al full')) return false;
     try {
       const info = await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${FONTS[0].doc}?fields=sheets.properties(sheetId,title)`);
       const fulls = info.sheets.map(x => x.properties);
@@ -1460,7 +1468,7 @@ const accions = {
   marca: d => { const v = ui.marques.v[d.p]; ui.marques.v[d.p] = v === true ? 'just' : v === 'just' ? false : true; return true; },
   'desa-llista': async () => {
     const a = E.actes.find(x => x.id === ui.acte);
-    if (nuvolActiu() && !gConnectat(FONTS[0]?.doc)) { toast('Connecta el teu compte de Google per passar llista: es desa al full'); accions['ves-connecta'](); return false; }
+    if (nuvolActiu() && senseFull(FONTS[0]?.doc, 'la llista es desa al full')) return false;
     const abans = { ...(a.llista || {}) };
     a.llista = { ...ui.marques.v };
     Object.entries(a.llista).forEach(([pid, v]) => { if (v === 'just' && !a.llistaText?.[pid] && a.resposta[pid]?.motiu) (a.llistaText ||= {})[pid] = a.resposta[pid].motiu; });
