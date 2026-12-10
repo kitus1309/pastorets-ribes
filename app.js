@@ -1046,7 +1046,7 @@ function carregaDispositius() {
   NUVOL.db.rpc('estat_dispositius').then(({ data }) => {
     ui.dispositius = Object.fromEntries((data || []).map(d => [d.persona, d]));
     ui.carregantDisp = false;
-    if (ui.vista === 'mes') pinta(false);
+    if (ui.vista === 'mes') repinta();
   }, () => { ui.carregantDisp = false; });
 }
 function estatMobil(pid) {
@@ -1174,8 +1174,21 @@ function vistaMes() {
 // ---------- Pintar ----------
 const MENU = [['inici', 'Inici'], ['assajos', 'Assajos'], ['assistencia', 'Assistència'], ['quotes', 'Quotes'], ['mes', 'Més']];
 
+// Mentre el dit és a la pantalla no es redibuixa res (si no, el toc es perdria i caldria tocar dues vegades).
+let DIT = false, ULTIM_TOC = 0;
+addEventListener('pointerdown', () => { DIT = true; }, true);
+addEventListener('pointerup', () => { DIT = false; ULTIM_TOC = Date.now(); }, true);
+addEventListener('pointercancel', () => { DIT = false; ULTIM_TOC = Date.now(); }, true);
+function repinta() {
+  if (DIT || Date.now() - ULTIM_TOC < 350 || document.activeElement?.matches('input, textarea')) return void setTimeout(repinta, 300);
+  const y = scrollY; pinta(false); scrollTo({ top: y });
+}
+
 function pinta(anima = true) {
+  // Amb el núvol actiu, no es dibuixa res fins que hi ha les dades de la colla (mai les del prototip).
+  if (window.SUPABASE_CONFIG?.url && E.origen !== 'nuvol') return;
   const p = jo();
+  document.body.classList.add('llesta');
   $('#qui').innerHTML = (nuvolActiu() ? [p] : E.persones).map(x => `<option value="${x.id}" ${x.id === E.jo ? 'selected' : ''}>${esc(x.nom)}${x.cap ? ' · cap de colla' : ''}</option>`).join('');
   $('#xip-contingut').innerHTML = `${av(p.id, 'p')}<span class="nom">${esc(p.nom)}</span>${ic('avall')}`;
   const pend = pendents();
@@ -1393,7 +1406,9 @@ const accions = {
   'persona-cap': d => {
     const x = persona(d.p);
     if (x.cap && E.persones.filter(y => y.cap).length === 1) return toast('Hi ha d’haver almenys un cap de colla'), true;
-    x.cap = !x.cap; return true;
+    x.cap = !x.cap;
+    toast(x.cap ? `${x.nom} ara és cap de colla` : `${x.nom} ja no és cap de colla`);
+    return true;
   },
   convida: d => {
     toast('Creant la invitació…');
@@ -1577,3 +1592,9 @@ document.addEventListener('change', e => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 // L'arrencada és a nuvol.js (amb dades compartides) o allà mateix fa pinta() (prototip).
+
+// Versió nova publicada: si fa poc que s'ha obert l'app, es recarrega sola; si no, es veurà la propera vegada.
+navigator.serviceWorker?.addEventListener('message', m => {
+  if (m.data?.tipus !== 'nova-versio') return;
+  if (performance.now() < 8000 && !sessionStorage.getItem('recarregada')) { sessionStorage.setItem('recarregada', '1'); location.reload(); }
+});

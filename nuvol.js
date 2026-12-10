@@ -110,7 +110,26 @@ async function baixa() {
   if (error) throw error;
   NUVOL.base = new Map(data.map(r => [clau(r.col, r.id), r]));
   E = ajunta(NUVOL.base, llegeixLocal());
-  pinta(false);
+  desaCopia();
+  repinta();
+}
+
+// Còpia de les últimes dades al mòbil: en obrir l'app es veuen a l'instant i després s'actualitzen.
+const COPIA = 'pastorets-copia-v1';
+function desaCopia() {
+  try { localStorage.setItem(COPIA, JSON.stringify({ persona: NUVOL.persona, regs: [...NUVOL.base.values()] })); } catch {}
+}
+function obreCopia() {
+  try {
+    const c = JSON.parse(localStorage.getItem(COPIA) || 'null');
+    if (!c?.persona || !c.regs?.length) return false;
+    NUVOL.persona = c.persona;
+    NUVOL.base = new Map(c.regs.map(r => [clau(r.col, r.id), r]));
+    E = ajunta(NUVOL.base, llegeixLocal());
+    if (!E.persones.some(p => p.id === NUVOL.persona)) return false;
+    pinta();
+    return true;
+  } catch { return false; }
 }
 
 function llegeixLocal() { try { return JSON.parse(localStorage.getItem(LOCAL)) || {}; } catch { return {}; } }
@@ -124,9 +143,10 @@ function escolta() {
       if (p.eventType === 'DELETE') NUVOL.base.delete(clau(r.col, r.id)); else NUVOL.base.set(clau(r.col, r.id), r);
       clearTimeout(espera);
       espera = setTimeout(() => {
-        // No repintem si algú està escrivint.
+        E = ajunta(NUVOL.base, llegeixLocal()); desaCopia();
+        // No repintem si algú està escrivint o tocant la pantalla.
         if (document.activeElement?.matches('input, textarea')) return;
-        const y = scrollY; E = ajunta(NUVOL.base, llegeixLocal()); pinta(false); scrollTo({ top: y });
+        repinta();
       }, 250);
     })
     .subscribe();
@@ -134,7 +154,7 @@ function escolta() {
 
 // ---------- Entrar amb el codi ----------
 function pantallaEntrada(missatge = '') {
-  document.body.classList.add('sense-sessio');
+  document.body.classList.add('sense-sessio', 'llesta');
   $('.marca span').textContent = 'Ball de Pastorets';
   $('#vista').innerHTML = `<div class="pantalla-entrada">
       <img src="icona.svg" alt="" width="84" height="84">
@@ -172,7 +192,7 @@ async function comença() {
   await baixa();
   if (!E.persones.some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
   escolta();
-  toast(`Hola, ${jo().nom}!`);
+  if (!NUVOL.deCopia) toast(`Hola, ${jo().nom}!`);
   // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
   sincronitzaFull();
   verificaCap(true);
@@ -210,6 +230,8 @@ async function arrencaNuvol() {
   NUVOL.db = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.clau, { auth: { persistSession: true, autoRefreshToken: true } });
   let desat = null; try { desat = localStorage.getItem(CODI_LOCAL); } catch {}
   const codiEnllaç = ((location.hash.match(/entra=([A-Z0-9]{6})/i) || [])[1] || '').toUpperCase() || null;
+  // Si ja s'havia entrat abans, es mostra a l'instant l'última còpia i es comprova la sessió per sota.
+  if (!codiEnllaç || codiEnllaç === desat) NUVOL.deCopia = obreCopia();
   const { data: { session } } = await NUVOL.db.auth.getSession();
   const { data } = session ? await NUVOL.db.from('usuaris').select('persona').maybeSingle() : { data: null };
   // Si ja hi ha sessió amb aquest mateix codi, no cal tornar a entrar.
@@ -217,7 +239,11 @@ async function arrencaNuvol() {
   if (!data) return desat ? entraAmbCodi(desat) : pantallaEntrada();
   if (codiEnllaç) recordaCodi(codiEnllaç);
   NUVOL.persona = data.persona;
-  try { await comença(); } catch { $('#vista').innerHTML = '<section class="carta"><p class="buit">No s\'han pogut carregar les dades. Comprova la connexió i torna-ho a provar.</p></section>'; }
+  try { await comença(); } catch {
+    if (NUVOL.deCopia) return toast('Sense connexió: veus les últimes dades desades');
+    document.body.classList.add('llesta');
+    $('#vista').innerHTML = '<section class="carta"><p class="buit">No s\'han pogut carregar les dades. Comprova la connexió i torna-ho a provar.</p></section>';
+  }
 }
 
 // Invitacions: un cap genera el codi d'un membre i l'envia per WhatsApp.
