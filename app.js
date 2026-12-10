@@ -1211,11 +1211,16 @@ function seccioConnecta() {
           <button class="boto petit fantasma" data-act="desconnecta-google">Desconnecta</button></div>
         ${G.actiu ? `<div style="margin-top:12px">${FONTS.map(f => `<div class="fila-l" style="padding:10px 0"><span class="icona-q ${gConnectat(f.doc) ? 'verd' : 'or'}">${ic(gConnectat(f.doc) ? 'ok' : f.icona)}</span>
           <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${gConnectat(f.doc) ? 'Connectat: els canvis es desen al full amb el teu compte' : 'Encara no l’has triat'}</span></span></div>`).join('')}</div>
-          <button class="boto sec" style="width:100%;margin-top:10px" data-act="tria-fulls">${ic('arxiu')} Tria els fulls de la colla</button>
+          ${ui.enllacGoogle && nuvolActiu() ? `<a class="boto sec" style="width:100%;margin-top:10px;display:block;text-align:center;box-sizing:border-box" href="${esc(ui.enllacGoogle.obre)}" target="_blank" rel="noopener">Obre el navegador per triar els fulls</a>`
+            : `<button class="boto sec" style="width:100%;margin-top:10px" data-act="tria-fulls">${ic('arxiu')} Tria els fulls de la colla</button>`}
           <p class="minuscul" style="margin:8px 0 0">Si el teu compte només pot veure un full, Google no et deixarà desar-hi canvis i t'ho direm.</p>`
         : `<div style="margin-top:12px">${FONTS.map(f => `<div class="fila-l" style="padding:10px 0"><span class="icona-q ${p.cap ? 'verd' : ''}">${ic(p.cap ? 'llapis' : f.icona)}</span>
           <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${p.cap ? 'Pots editar-lo: els canvis es desen amb el teu compte' : 'Només lectura: el teu compte no hi té permís d’edició'}</span></span></div>`).join('')}</div>
         <p class="minuscul" style="margin:8px 0 0">L'app comprova a Google quins fulls pots editar. Al prototip ho simulem: els caps sí, la resta no.</p>`}`
+      : ui.enllacGoogle ? `<p class="sub" style="margin:0 0 14px">Google es connecta <strong>des del navegador</strong>, una sola vegada. Quan acabis, torna aquí: l'app ja hi quedarà connectada.</p>
+        <a class="boto-google" href="${esc(ui.enllacGoogle.obre)}" target="_blank" rel="noopener"><span class="g-logo">G</span> Obre el navegador per connectar</a>
+        <button class="boto sec petit" style="width:100%;margin-top:10px" data-act="copia-enllac-google">Copia l'enllaç (si no s'obre)</button>
+        <p class="minuscul" style="margin:10px 2px 0">L'enllaç és personal i caduca d'aquí a 15 minuts.</p>`
       : `<p class="sub" style="margin:0 0 14px">Connecta el teu compte de Google i els canvis que facis a l'app es desaran directament als fulls, <strong>amb el teu nom i els teus permisos</strong>. Si pots editar el full a Google, aquí també podràs.</p>
         <button class="boto-google" data-act="connecta-google"><span class="g-logo">G</span> Inicia la sessió amb Google</button>
         <p class="minuscul" style="margin:10px 2px 0">L'app només podrà tocar els fulls de la colla que triïs. Ni veu ni toca res més del teu Drive ni del teu correu.${G.actiu ? '' : ' Al prototip, l\'inici de sessió és simulat.'}</p>`}
@@ -1565,7 +1570,10 @@ const accions = {
     toast('Compte de Google connectat (simulat)');
     return true;
   },
+  'copia-enllac-google': () => { navigator.clipboard?.writeText(ui.enllacGoogle.url).then(() => toast("Enllaç copiat: enganxa'l al navegador (Chrome o Safari)")); return false; },
   'desconnecta-google': () => {
+    if (gNuvol()) NUVOL.db.functions.invoke('google', { body: { desconnecta: true } }).catch(() => {});
+    ui.enllacGoogle = null;
     if (G.token && window.google?.accounts) google.accounts.oauth2.revoke(G.token);
     G.token = null; sessionStorage.removeItem('g-token');
     delete E.comptes[E.jo]; toast('Compte desconnectat'); return true; },

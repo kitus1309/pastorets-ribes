@@ -145,6 +145,8 @@ begin
     delete from public.codis where persona = old.id;
     delete from public.usuaris where persona = old.id;
     delete from public.subscripcions where persona = old.id;
+    delete from public.google_comptes where persona = old.id;
+    delete from public.google_enllacos where persona = old.id;
   end if;
   return old;
 end $$;
@@ -211,3 +213,21 @@ begin
     from public.usuaris u group by u.persona;
 end $$;
 grant execute on function public.estat_dispositius() to authenticated;
+
+-- Comptes de Google connectats (un per persona). Només hi accedeix el servidor: cap política per als membres.
+create table if not exists public.google_comptes (
+  persona text primary key,
+  correu text,
+  refresh text not null,
+  fulls jsonb not null default '[]'::jsonb,
+  actualitzat timestamptz not null default now()
+);
+alter table public.google_comptes enable row level security;
+
+-- Enllaços d'un sol ús per connectar Google des del navegador (15 minuts).
+create table if not exists public.google_enllacos (
+  codi text primary key,
+  persona text not null,
+  caduca timestamptz not null
+);
+alter table public.google_enllacos enable row level security;

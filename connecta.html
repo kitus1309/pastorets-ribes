@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24467f">
+<meta name="robots" content="noindex">
+<title>Connecta Google · Pastorets de Ribes</title>
+<link rel="icon" href="icona.svg">
+<link rel="stylesheet" href="estil.css">
+<style>
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
+  main { max-width: 420px; width: 100%; }
+  .pas { display: none; } .pas.actiu { display: block; }
+  .llista-f { margin: 14px 0 4px; }
+  .llista-f div { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid #0001; }
+  .llista-f b { width: 22px; text-align: center; }
+  h1 { font-size: 1.35rem; margin: 10px 0 6px; }
+  .error { color: #b3261e; }
+  .centre { text-align: center; }
+</style>
+</head>
+<body>
+<main class="carta">
+  <div class="centre"><img src="icona-180.png" alt="" width="64" height="64" style="border-radius:16px"></div>
+
+  <section class="pas" id="pas-inici">
+    <h1 class="centre">Connecta el teu compte de Google</h1>
+    <p class="sub">Tria el compte de Google que pot editar els fulls de la colla. Només s'ha de fer una vegada: després l'app dels Pastorets ja hi quedarà connectada, també la que tens instal·lada.</p>
+    <button class="boto-google" id="entra"><span class="g-logo">G</span> Tria el compte de Google</button>
+    <p class="minuscul" style="margin-top:10px">L'app només podrà tocar els fulls de la colla que triïs. Ni veu ni toca res més del teu Drive ni del teu correu.</p>
+  </section>
+
+  <section class="pas" id="pas-fulls">
+    <h1 class="centre">Tria els fulls de la colla</h1>
+    <p class="sub">Connectat com a <strong id="correu"></strong>. Al selector de Google, marca <strong>tots</strong> els fulls (al mòbil, mantén premut el primer i toca els altres) i prem «Selecciona».</p>
+    <div class="llista-f" id="llista"></div>
+    <button class="boto" style="width:100%;margin-top:10px" id="tria">Obre el selector de fulls</button>
+  </section>
+
+  <section class="pas" id="pas-fet">
+    <h1 class="centre">Fet!</h1>
+    <p class="sub centre">El teu compte de Google ja està connectat. Ja pots tancar aquesta pàgina i tornar a l'app dels Pastorets.</p>
+    <a class="boto" style="width:100%;margin-top:6px;display:block;text-align:center;box-sizing:border-box" href="./">Torna a l'app</a>
+  </section>
+
+  <section class="pas" id="pas-app">
+    <h1 class="centre">Obre-ho al navegador</h1>
+    <p class="sub">Aquesta pàgina s'ha obert dins l'app instal·lada, i aquí Google no veu els teus comptes. Copia l'enllaç i enganxa'l al navegador (Chrome o Safari).</p>
+    <button class="boto" style="width:100%" id="copia">Copia l'enllaç</button>
+  </section>
+
+  <section class="pas" id="pas-error">
+    <h1 class="centre">No ha funcionat</h1>
+    <p class="sub error" id="motiu"></p>
+    <a class="boto sec" style="width:100%;display:block;text-align:center;box-sizing:border-box" href="./">Torna a l'app i torna-ho a provar</a>
+  </section>
+</main>
+
+<script src="config-google.js"></script>
+<script src="config-supabase.js"></script>
+<script>
+const CFG = window.GOOGLE_CONFIG, FUNCIO = `${window.SUPABASE_CONFIG.url}/functions/v1/google`;
+const ENLLAC = new URLSearchParams(location.search).get('e') || '';
+const $ = id => document.getElementById(id);
+const mostra = id => { document.querySelectorAll('.pas').forEach(p => p.classList.toggle('actiu', p.id === id)); };
+const falla = text => { $('motiu').textContent = text; mostra('pas-error'); };
+let token = null, fulls = [], fonts = [];
+
+function carrega(src) {
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+}
+async function servidor(cos) {
+  const r = await fetch(FUNCIO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...cos, enllac: ENLLAC }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error(d.error || `Error ${r.status}`);
+  return d;
+}
+
+const falten = () => fonts.filter(f => !fulls.includes(f.doc));
+function pintaLlista() {
+  $('llista').innerHTML = fonts.map(f => `<div><b>${fulls.includes(f.doc) ? '✅' : '⬜'}</b><span>${f.titol.replace(/[<&]/g, '')}</span></div>`).join('');
+  $('tria').textContent = fulls.length ? 'Tria els fulls que falten' : 'Obre el selector de fulls';
+}
+
+async function selector() {
+  await carrega('https://apis.google.com/js/api.js');
+  await new Promise(ok => gapi.load('picker', ok));
+  const pendents = falten();
+  const vista = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(false).setMode(google.picker.DocsViewMode.LIST);
+  if (pendents.length) vista.setFileIds(pendents.map(f => f.doc).join(','));
+  new google.picker.PickerBuilder()
+    .addView(vista)
+    .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+    .setOAuthToken(token).setAppId(CFG.numeroProjecte).setDeveloperKey(CFG.clauApi)
+    .setLocale('ca').setTitle('Marca tots els fulls de la colla')
+    .setCallback(async d => {
+      if (d.action !== google.picker.Action.PICKED) return;
+      try {
+        const r = await servidor({ fulls: d.docs.map(x => x.id) });
+        fulls = r.fulls; pintaLlista();
+        if (!falten().length) mostra('pas-fet');
+        else setTimeout(selector, 400); // es torna a obrir només amb els que falten
+      } catch (e) { falla(e.message); }
+    })
+    .build().setVisible(true);
+}
+
+async function inici() {
+  const instal·lada = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (!ENLLAC) return falla("Falta el codi de l'enllaç. Torna a l'app i toca «Inicia la sessió amb Google».");
+  if (instal·lada) {
+    mostra('pas-app');
+    $('copia').onclick = () => navigator.clipboard.writeText(location.href).then(() => { $('copia').textContent = 'Copiat! Enganxa-ho al navegador'; });
+    return;
+  }
+  mostra('pas-inici');
+  await carrega('https://accounts.google.com/gsi/client');
+  const client = google.accounts.oauth2.initCodeClient({
+    client_id: CFG.clientId,
+    scope: `${CFG.abast} openid email`,
+    ux_mode: 'popup',
+    select_account: true,
+    callback: async r => {
+      if (r.error) return falla(`Google ha dit: ${r.error}`);
+      try {
+        const d = await servidor({ codi: r.code });
+        token = d.accessToken; fulls = d.fulls || []; fonts = d.fonts || [];
+        $('correu').textContent = d.correu;
+        pintaLlista();
+        if (fonts.length && !falten().length) return mostra('pas-fet');
+        mostra('pas-fulls');
+        selector().catch(() => {});
+      } catch (e) { falla(e.message); }
+    },
+    error_callback: e => { if (e?.type !== 'popup_closed') falla(`No s'ha pogut obrir Google (${e?.type || 'error'}).`); },
+  });
+  $('entra').onclick = () => client.requestCode();
+  $('tria').onclick = () => selector().catch(e => falla(String(e?.message || e)));
+}
+inici();
+</script>
+</body>
+</html>

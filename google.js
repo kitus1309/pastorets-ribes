@@ -20,7 +20,37 @@ try { const t = JSON.parse(sessionStorage.getItem('g-token') || 'null'); if (t &
 
 const gTeToken = () => G.token && G.caduca > Date.now() + 60000;
 
+// Amb el núvol, el permís de Google el guarda el servidor (la connexió es fa una sola vegada des del
+// navegador, a connecta.html): l'app, també la instal·lada, en demana un d'una hora sense cap finestra.
+const gNuvol = () => typeof nuvolActiu === 'function' && nuvolActiu() && !!NUVOL.persona;
+
+async function gDelServidor() {
+  const { data, error } = await NUVOL.db.functions.invoke('google', { body: { token: true } });
+  if (error || !data) throw { type: 'servidor' };
+  const abans = JSON.stringify(compte() || null);
+  if (!data.connectat) {
+    G.token = null; sessionStorage.removeItem('g-token');
+    if (E.comptes?.[E.jo]) delete E.comptes[E.jo];
+  } else {
+    G.token = data.accessToken; G.caduca = Date.now() + (data.expiresIn || 3600) * 1000;
+    sessionStorage.setItem('g-token', JSON.stringify({ token: G.token, caduca: G.caduca }));
+    (E.comptes ||= {})[E.jo] = { correu: data.correu, fulls: data.fulls || [] };
+  }
+  if (JSON.stringify(compte() || null) !== abans) {
+    desa(); Object.keys(dadesFull).forEach(k => delete dadesFull[k]);
+    if (data.connectat && typeof verificaCap === 'function') verificaCap();
+    pinta(false);
+  }
+  return !!data.connectat;
+}
+
+// Quan es torna a l'app (per exemple, després de connectar Google al navegador), es recull el permís.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && G.actiu && gNuvol()) gDelServidor().catch(() => {});
+});
+
 async function gDemanaToken(silenciós = false) {
+  if (gNuvol()) { if (!(await gDelServidor())) throw { type: 'no_connectat' }; return; }
   await carregaScript('https://accounts.google.com/gsi/client');
   return new Promise((ok, ko) => {
     G.client = google.accounts.oauth2.initTokenClient({
@@ -45,7 +75,21 @@ async function gApi(url, opcions = {}) {
   return r.json();
 }
 
+// Enllaç d'un sol ús (15 minuts) per connectar Google des del navegador.
+async function gEnllac() {
+  const { data, error } = await NUVOL.db.functions.invoke('google', { body: { enllac: true } });
+  if (error || !data?.codi) throw { type: 'servidor' };
+  const url = new URL('connecta.html', location.href); url.search = `?e=${data.codi}`; url.hash = '';
+  const android = /Android/i.test(navigator.userAgent);
+  // A l'app instal·lada d'Android, l'enllaç s'obre a Chrome (dins l'app, Google no veu els comptes del mòbil).
+  const obre = INSTAL·LADA && android
+    ? `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`
+    : url.href;
+  return { url: url.href, obre };
+}
+
 async function gConnecta() {
+  if (gNuvol()) { ui.enllacGoogle = await gEnllac(); return; }
   await gDemanaToken(false);
   const u = await gApi('https://openidconnect.googleapis.com/v1/userinfo');
   (E.comptes ||= {})[E.jo] = { correu: u.email, fulls: compte()?.fulls || [] };
@@ -55,6 +99,7 @@ async function gConnecta() {
 
 // Selector de Google: la persona marca els fulls de la colla; només a aquests l'app hi tindrà accés.
 async function gTriaFulls() {
+  if (gNuvol()) return gConnecta().then(() => pinta(false));
   if (!gTeToken()) await gDemanaToken(true);
   await carregaScript('https://apis.google.com/js/api.js');
   await new Promise(ok => gapi.load('picker', ok));
