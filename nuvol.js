@@ -45,6 +45,7 @@ function esclata(E) {
   Object.entries(E.justificacions || {}).forEach(([k, estat]) => posa('justificacio', k, { estat }));
   (E.faltes || []).forEach(f => { const { id, ...d } = f; posa('falta', id, d); });
   posa('config', 'funcions', E.funcions);
+  posa('config', 'textos', E.textos || {});
   posa('config', 'fonts', FONTS);
   posa('config', 'docs', DOCS);
   if (E.temporada) posa('config', 'temporada', { full: E.temporada });
@@ -82,6 +83,7 @@ function ajunta(regs, local) {
     persones, actes, enquestes, quotes, pals, prefs, justificacions,
     faltes: de('falta').map(r => ({ id: r.id, ...r.dades })),
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
+    textos: cfg('textos') || {},
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
     temporada: cfg('temporada')?.full,
     ...(() => { // la colla de la temporada actual i, a part, la de les altres temporades

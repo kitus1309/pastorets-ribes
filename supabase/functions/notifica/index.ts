@@ -83,6 +83,21 @@ function horaCatalunyaAUtc(s: string): number {
   return comSiFosUtc - (vist - comSiFosUtc);
 }
 
+// Textos per defecte dels avisos automàtics (els mateixos que a l'app). Els caps els poden canviar
+// a Més → Textos dels avisos; aquí es llegeixen de config/textos.
+const TEXTOS: Record<string, { titol: string; text: string; vars: string[] }> = {
+  "recordatori-pals": { titol: "⏰ Assaig d'aquí a una hora", text: "A les [hora] · [lloc]. Porta els pals!", vars: ["hora", "lloc"] },
+  "recordatori": { titol: "⏰ Assaig d'aquí a una hora", text: "A les [hora] · [lloc]. Fins ara!", vars: ["hora", "lloc"] },
+  "falten-pals": { titol: "🪵 Falten [falten] pals per a demà", text: "Assaig de [dia]: n'arriben [arriben] de [calen]. [qui]", vars: ["falten", "dia", "arriben", "calen", "qui"] },
+  "falta-vot": { titol: "🗳️ Falta el teu vot", text: "“[enquesta]”: vota abans de [termini].", vars: ["enquesta", "termini"] },
+};
+async function texte(k: string, vals: Record<string, string | number>): Promise<[string, string]> {
+  const { data } = await admin.from("registres").select("dades").eq("col", "config").eq("id", "textos").maybeSingle();
+  const d = TEXTOS[k], t = (data?.dades || {})[k] || {};
+  const f = (x: string) => String(x).replace(/\[(\w+)\]/g, (m, v) => d.vars.includes(v) ? String(vals[v] ?? "") : m).replace(/ {2,}/g, " ").trim();
+  return [f(t.titol ?? d.titol), f(t.text ?? d.text)];
+}
+
 async function recordatoris() {
   const ara = Date.now();
   const { data: actes } = await admin.from("registres").select("id, dades").eq("col", "acte");
@@ -105,8 +120,13 @@ async function recordatoris() {
       const ini = actesPerId.get(r.dades?.acte), fi = r.dades?.v?.fins;
       if (r.dades?.v?.justifica && ini && dia >= ini && dia <= fi && !(resp || []).some((x) => x.persona === r.persona)) noHiSeran.add(r.persona);
     }
-    const lloc = a.dades?.lloc ? ` · ${a.dades.lloc}` : "";
-    enviades += await envia("Assaig d'aquí a una hora", `A les ${data.slice(11, 16)}${lloc}. Porta els pals!`, "recordatori", (persona) => !noHiSeran.has(persona));
+    const lloc = String(a.dades?.lloc || "Local de la colla");
+    // «Porta els pals!» només a qui en té.
+    const { data: palsRegs } = await admin.from("registres").select("persona, dades").eq("col", "pal");
+    const ambPals = new Set((palsRegs || []).filter((r) => Number(r.dades?.v) > 0).map((r) => r.persona));
+    const vals = { hora: data.slice(11, 16), lloc };
+    enviades += await envia(...await texte("recordatori-pals", vals), "recordatori", (persona) => !noHiSeran.has(persona) && ambPals.has(persona));
+    enviades += await envia(...await texte("recordatori", vals), "recordatori", (persona) => !noHiSeran.has(persona) && !ambPals.has(persona));
   }
   return enviades + await avisPals(actes || [], ara) + await avisVots(ara);
 }
@@ -140,8 +160,8 @@ async function avisPals(actes: { id: string; dades: Record<string, unknown> }[],
     const hi = resp.filter((r) => r.dades?.v?.v === "si").reduce((t, r) => t + (pals.get(r.persona) || 0), 0);
     if (hi >= cal) continue;
     const noAmbPals = resp.filter((r) => r.dades?.v?.v === "no" && (pals.get(r.persona) || 0) > 0).map((r) => `${noms.get(r.persona)} (${pals.get(r.persona)})`);
-    const text = `Assaig de ${quanEs(data)}: n'arriben ${hi} de ${cal}.${noAmbPals.length ? ` No hi seran i en tenen: ${noAmbPals.join(", ")}.` : ""}`;
-    enviades += await envia(`Falten ${cal - hi} pals per a demà`, text, "pals", (_persona, p) => p.cap && !p.prefs.modePastoret);
+    const [titol, text] = await texte("falten-pals", { falten: cal - hi, dia: quanEs(data), arriben: hi, calen: cal, qui: noAmbPals.length ? `No hi seran i en tenen: ${noAmbPals.join(", ")}.` : "" });
+    enviades += await envia(titol, text, "pals", (_persona, p) => p.cap && !p.prefs.modePastoret);
   }
   return enviades;
 }
@@ -160,7 +180,7 @@ async function avisVots(ara: number) {
     const { data: vots } = await admin.from("registres").select("persona").eq("col", "vot").like("id", `${e.id}|%`);
     const han = new Set((vots || []).map((v) => v.persona));
     const colla = await collaActual();
-    enviades += await envia("Falta el teu vot", `“${e.dades?.titol}”: es pot votar fins ${quanEs(fins)}.`, "enquesta", (persona) => colla.has(persona) && !han.has(persona));
+    enviades += await envia(...await texte("falta-vot", { enquesta: String(e.dades?.titol || ""), termini: quanEs(fins) }), "enquesta", (persona) => colla.has(persona) && !han.has(persona));
   }
   return enviades;
 }

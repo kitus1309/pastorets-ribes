@@ -1,6 +1,6 @@
 // Service worker: l'app funciona sense connexió i pot mostrar notificacions.
-const CACHE = 'pastorets-v39';
-const FITXERS = ['./', 'index.html', 'estil.css', 'app.js', 'google.js', 'config-google.js', 'config-supabase.js', 'nuvol.js', 'icona.svg', 'icona-180.png', 'icona-512.png', 'manifest.webmanifest'];
+const CACHE = 'pastorets-v41';
+const FITXERS = ['./', 'index.html', 'estil.css', 'app.js', 'google.js', 'config-google.js', 'config-supabase.js', 'nuvol.js', 'icona.svg', 'icona-180.png', 'icona-512.png', 'insignia-96.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FITXERS)));
@@ -42,7 +42,7 @@ self.addEventListener('fetch', e => {
 // Notificacions que envia el servidor (funció "notifica" de Supabase).
 self.addEventListener('push', e => {
   const d = e.data ? e.data.json() : { title: 'Pastorets de Ribes', body: '' };
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: 'icona.svg' }));
+  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: 'icona-512.png', badge: 'insignia-96.png' }));
 });
 
 self.addEventListener('notificationclick', e => {

@@ -163,6 +163,8 @@ function finsPerDefecte(primer) {
   if (d > new Date()) return dataLocal(d);
   return primer < tres ? primer : tres;
 }
+// «dissabte 12/12 a les 23:59» (el mateix format que els avisos del servidor).
+const quanCurt = d => `${new Date(d.slice(0, 10) + 'T12:00').toLocaleDateString('ca-ES', { weekday: 'long' })} ${+d.slice(8, 10)}/${+d.slice(5, 7)} a les ${d.slice(11, 16)}`;
 const etiquetaOpcio = o => o.data ? diaHora(o.data) : o.text;
 
 // Els assajos amb el valor null (lesió, Erasmus…) no compten.
@@ -226,6 +228,53 @@ function avisaCaps(tipus, titol, cos) {
   if (nuvolActiu()) enviaPushCaps(titol, cos, tipus);
 }
 
+// Tipus que venen apagats de per defecte (cap, de moment): es poden canviar a Més → Notificacions.
+const NOTIF_APAGADES = [];
+
+// ---------- Textos dels avisos ----------
+// Cada avís té un títol i un text per defecte. Els caps els poden canviar per a tota la colla
+// (Més → Textos dels avisos). Les paraules entre claudàtors, com [nom], les omple l'app.
+// Els que tenen «servidor» els envia el servidor sol (el llegeix de la mateixa configuració).
+const TEXTOS_AVISOS = [
+  { grup: 'Per a tota la colla' },
+  { k: 'enquesta-nova', nom: 'Nova enquesta', titol: '🗳️ Nova enquesta', text: "[enquesta] Vota a l'app.", ex: { enquesta: 'Quan assagem aquest cap de setmana?' } },
+  { k: 'assaig-fixat', nom: "Assaig fixat des d'una enquesta", titol: '📅 Assaig fixat', text: 'Assaig: [dia], [lloc].', ex: { dia: 'Diumenge, 13 de desembre, 11:00', lloc: 'La Creu' } },
+  { k: 'resultat', nom: "Resultat d'una enquesta", titol: '📊 Resultat de l’enquesta', text: '[enquesta] → [resultat]', ex: { enquesta: 'Sopar de Nadal: quin dia?', resultat: 'Dissabte 19' } },
+  { k: 'assaig-nou', nom: 'Assaig nou', titol: '📅 Assaig nou', text: 'Assaig: [dia], [lloc]. Digues si hi seràs.', ex: { dia: 'Diumenge, 13 de desembre, 11:00', lloc: 'La Creu' } },
+  { k: 'avis-colla', nom: 'Avís dels caps a tothom', titol: '📢 Avís dels caps de colla', text: '[missatge]', ex: { missatge: 'Diumenge porteu els pals i el mocador!' } },
+  { k: 'quota', nom: 'Nou pagament', titol: '💶 Nou pagament', text: '[concepte]: [import]', ex: { concepte: 'Sopar de Nadal', import: '15,00 €' } },
+  { grup: 'Per a una persona' },
+  { k: 'avis-persona', nom: 'Avís dels caps a algunes persones', titol: '📢 Avís per a tu', text: '[missatge]', ex: { missatge: 'Diumenge et toca portar la farmaciola.' } },
+  { k: 'falta-vot', nom: 'Falta el teu vot', titol: '🗳️ Falta el teu vot', text: '“[enquesta]”: vota abans de [termini].', ex: { enquesta: 'Quan assagem aquest cap de setmana?', termini: 'divendres 11/12 a les 23:59' }, nota: "També l'envia l'app sola el dia abans del termini." },
+  { k: 'sota-minim', nom: 'Per sota del mínim d’assistència', titol: '⚠️ Vas per sota del [minim] %', text: "Ara mateix vas per sota del [minim] % d'assistència que cal per sortir per la festa major. Encara hi ets a temps: t'esperem als assajos!", ex: { minim: '40' } },
+  { k: 'just-ok', nom: 'Justificació aprovada', titol: '✅ Falta justificada', text: "T'hem aprovat la justificació: [motiu].", ex: { motiu: 'Lesió al genoll' } },
+  { k: 'just-no', nom: 'Justificació no aprovada', titol: '❌ Justificació no aprovada', text: 'Un cap no ha aprovat la justificació ([motiu]). Si no hi pots anar, parla-hi.', ex: { motiu: 'Lesió al genoll' } },
+  { k: 'pagat-ok', nom: 'Pagament confirmat', titol: '✅ Pagament confirmat', text: 'Ja et consta pagat “[concepte]” ([import]). Gràcies!', ex: { concepte: 'Sopar de Nadal', import: '15,00 €' } },
+  { k: 'falta-posada', nom: 'Falta posada', titol: "⚠️ T'han posat una falta [tipus]", text: "[motiu]. Portes [recompte]. Si no hi estàs d'acord, parla amb els caps.", ex: { tipus: 'lleu', motiu: "No va venir a l'assaig del 7/12 sense avisar", recompte: '1 lleu · 0 greus' } },
+  { grup: 'Per als caps' },
+  { k: 'hi-sera', nom: 'Algú hi serà', titol: '👍 Hi serà', text: "[nom] vindrà a l'assaig del [dia].", ex: { nom: 'Pol', dia: 'diumenge, 13 de desembre, 11:00' } },
+  { k: 'no-hi-sera', nom: 'Algú no hi serà', titol: '👋 No hi serà', text: "[nom] no vindrà a l'assaig del [dia].", ex: { nom: 'Pol', dia: 'diumenge, 13 de desembre, 11:00' } },
+  { k: 'no-hi-sera-motiu', nom: 'Algú no hi serà (amb motiu)', titol: '👋 No hi serà', text: "[nom] no vindrà a l'assaig del [dia]: [motiu]", ex: { nom: 'Pol', dia: 'diumenge, 13 de desembre, 11:00', motiu: 'Treballo' } },
+  { k: 'just-nova', nom: 'Justificació per aprovar', titol: '📝 Justificació per aprovar', text: '[nom]: [motiu] ([quan]).', ex: { nom: 'Pol', motiu: 'Erasmus', quan: 'del 14/12 al 20/12' } },
+  { k: 'vot-nou', nom: 'Vot nou', titol: '🗳️ Vot nou', text: '[nom] ha votat “[opcio]” a “[enquesta]”. Ja han votat [votats] de [total].', ex: { nom: 'Pol', opcio: 'Diumenge, 13 de desembre, 11:00', enquesta: 'Quan assagem aquest cap de setmana?', votats: '12', total: '21' } },
+  { k: 'pagat', nom: 'Pagament per confirmar', titol: '💶 Pagament per confirmar', text: '[nom] diu que ha pagat “[concepte]” ([import]).', ex: { nom: 'Pol', concepte: 'Sopar de Nadal', import: '15,00 €' } },
+  { k: 'falten-pals', nom: "Falten pals (24 h abans)", titol: '🪵 Falten [falten] pals per a demà', text: "Assaig de [dia]: n'arriben [arriben] de [calen]. [qui]", ex: { falten: '3', dia: 'diumenge 13/12 a les 11:00', arriben: '5', calen: '8', qui: 'No hi seran i en tenen: Isona (2), Jan (1).' }, nota: "L'envia l'app sola." },
+  { grup: 'Automàtics' },
+  { k: 'recordatori-pals', nom: "1 hora abans (a qui té pals)", titol: "⏰ Assaig d'aquí a una hora", text: 'A les [hora] · [lloc]. Porta els pals!', ex: { hora: '11:00', lloc: 'La Creu' } },
+  { k: 'recordatori', nom: "1 hora abans (a qui no en té)", titol: "⏰ Assaig d'aquí a una hora", text: 'A les [hora] · [lloc]. Fins ara!', ex: { hora: '11:00', lloc: 'La Creu' } },
+];
+const TEXT_AVIS = Object.fromEntries(TEXTOS_AVISOS.filter(t => t.k).map(t => [t.k, t]));
+const etiquetaVar = { enquesta: "títol de l'enquesta", dia: 'dia i hora', lloc: 'lloc', resultat: 'opció guanyadora', missatge: 'el que escriu el cap', concepte: 'concepte', import: 'import', termini: 'termini', minim: 'mínim (%)', motiu: 'motiu', tipus: 'lleu o greu', recompte: 'faltes que porta', nom: 'nom', quan: 'dies', opcio: 'opció votada', votats: 'quants han votat', total: 'total de la colla', falten: 'pals que falten', arriben: 'pals que arriben', calen: 'pals que calen', qui: 'qui no hi serà i en té', hora: 'hora' };
+// Omple un text amb els valors: [nom] → Pol. Les paraules que no coneix les deixa tal qual.
+function ompleText(k, vals, quin = null) {
+  const d = TEXT_AVIS[k], t = quin || E.textos?.[k] || {};
+  const f = x => String(x).replace(/\[(\w+)\]/g, (m, v) => v in d.ex ? String(vals[v] ?? '') : m).replace(/ {2,}/g, ' ').trim();
+  return [f(t.titol ?? d.titol), f(t.text ?? d.text)];
+}
+// Envia un avís amb el text (editable) de la colla.
+const avisa = (k, vals, per = null, tipus = 'avis') => notifica(...ompleText(k, vals), per, tipus);
+const avisaCapsT = (tipus, k, vals) => avisaCaps(tipus, ...ompleText(k, vals));
+const prefActiva = (pr, k) => (pr || {})[k] ?? !NOTIF_APAGADES.includes(k);
 // Tipus de notificacions que cada cap pot activar o desactivar.
 const TIPUS_NOTIF = [
   ['recordatori', "Recordatori una hora abans de l'assaig"],
@@ -243,8 +292,8 @@ const TIPUS_NOTIF = [
 async function notificaLocal(titol, cos) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  if (reg) reg.showNotification(titol, { body: cos, icon: 'icona.svg' });
-  else new Notification(titol, { body: cos, icon: 'icona.svg' });
+  if (reg) reg.showNotification(titol, { body: cos, icon: 'icona-512.png', badge: 'insignia-96.png' });
+  else new Notification(titol, { body: cos, icon: 'icona-512.png' });
 }
 
 function pendents() {
@@ -1116,6 +1165,7 @@ async function canviaPagament(qid, pid, pagat) {
   }
   if (pagat) q.estat[pid] = 'confirmat'; else delete q.estat[pid];
   toast(pagat ? `Pagament de ${nom(pid)} confirmat` : `Pagament de ${nom(pid)} tret`);
+  if (pagat && pid !== E.jo) avisa('pagat-ok', { concepte: q.titol, import: euros(q.import) }, [pid], 'pagament');
   return true;
 }
 
@@ -1225,6 +1275,12 @@ function faltesProposades(pid = null) {
     });
   });
   return out;
+}
+// Avís a la persona quan li posen una falta, amb el recompte.
+function avisaFalta(pid, tipus, motiu) {
+  if (pid === E.jo) return;
+  const rf = resumFaltes(pid);
+  avisa('falta-posada', { tipus, motiu, recompte: textFaltes(rf) + (rf.fora ? ' (amb aquestes faltes no pots sortir per la festa major)' : '') }, [pid], 'avis');
 }
 const filaProposta = f => `<div class="fila-l" style="padding:10px 0;align-items:flex-start">${av(f.persona)}<span class="cos"><strong>${esc(nom(f.persona))}</strong>
   <span class="minuscul">${esc(f.motiu)}</span>
@@ -1477,6 +1533,59 @@ const PALS_PER_DEFECTE = 8; // pals que calen per assajar (p. ex. la bota camina
 const palsNum = v => { const n = parseInt(v, 10); return isNaN(n) ? PALS_PER_DEFECTE : Math.max(0, Math.min(40, n)); };
 const palsQueArriben = a => Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0);
 
+// ---------- Textos dels avisos (només caps) ----------
+// Com sortiria al mòbil: el logo, «Pastorets · ara», el títol en negreta i el text.
+const previAvis = (titol, text) => `<div class="avis-previ"><div class="ap-cap"><img src="icona-180.png" alt=""> Pastorets <span>· ara</span></div>
+  <strong>${esc(titol) || '<em>(sense títol)</em>'}</strong><p>${esc(text) || '<em>(sense text)</em>'}</p></div>`;
+const canviat = k => !!E.textos?.[k];
+function avisosText(k, t) {
+  const d = TEXT_AVIS[k], tot = `${t.titol} ${t.text}`, n = [];
+  const usa = new Set([...tot.matchAll(/\[(\w+)\]/g)].map(m => m[1]));
+  const abans = new Set([...`${d.titol} ${d.text}`.matchAll(/\[(\w+)\]/g)].map(m => m[1]));
+  abans.forEach(v => { if (!usa.has(v)) n.push(`Normalment porta <strong>[${v}]</strong> (${etiquetaVar[v] || v}) i l'has tret.`); });
+  usa.forEach(v => { if (!(v in d.ex)) n.push(`<strong>[${esc(v)}]</strong> no és cap paraula que l'app sàpiga omplir: sortirà tal qual.`); });
+  if (!t.titol.trim()) n.push('El títol no pot quedar buit.');
+  return n;
+}
+function vistaTextos() {
+  if (!jo().cap) { ui.vista = 'mes'; return vistaMes(); }
+  const ed = ui.textEd;
+  if (ed) {
+    const d = TEXT_AVIS[ed.k], [tt, tx] = ompleText(ed.k, d.ex, ed), alertes = avisosText(ed.k, ed);
+    return `<div class="cap-full"><button class="boto petit fantasma" data-act="tanca-text">${ic('chev', 'gira')} Tots els avisos</button></div>
+      <div class="salutacio"><h1>${esc(d.nom)}</h1><p>${d.nota ? esc(d.nota) + ' ' : ''}El text és el mateix per a tota la colla.</p></div>
+      <section class="carta">
+        <label class="camp"><span>Títol (surt en negreta)</span><input class="entrada" data-te="titol" value="${esc(ed.titol)}" maxlength="80"></label>
+        <label class="camp"><span>Text</span><textarea class="entrada" data-te="text" rows="3" maxlength="240">${esc(ed.text)}</textarea></label>
+        <p class="minuscul" style="margin:10px 0 6px">Toca per afegir-ho on tens el cursor. L'app ho omplirà sola:</p>
+        <div class="xips-tria">${Object.keys(d.ex).map(v => `<button class="xip-tria" data-act="insereix-var" data-v="${v}">[${v}] <span class="minuscul">${etiquetaVar[v] || v}</span></button>`).join('')}</div>
+      </section>
+      <div class="seccio"><h2>Així es veurà al mòbil</h2></div>
+      <div id="previ-text">${previAvis(tt, tx)}</div>
+      <div id="alertes-text">${alertes.map(a => `<p class="alerta-text">⚠️ ${a}</p>`).join('')}</div>
+      <div class="fila" style="gap:10px;margin-top:16px;flex-wrap:wrap">
+        <button class="boto" data-act="desa-text" ${ed.titol.trim() ? '' : 'disabled'}>${ic('ok')} Desa</button>
+        <button class="boto sec" data-act="original-text">Torna al text original</button>
+      </div>`;
+  }
+  let html = `<div class="cap-full"><button class="boto petit fantasma" data-act="vista" data-v="mes">${ic('chev', 'gira')} Més</button></div>
+    <div class="salutacio"><h1>Textos dels avisos</h1><p>Canvia com diuen les coses els avisos que envia l'app. Els canvis valen per a tota la colla.</p></div>`;
+  TEXTOS_AVISOS.forEach(t => {
+    if (t.grup) { html += `<div class="seccio"><h2>${t.grup}</h2></div>`; return; }
+    const [tt, tx] = ompleText(t.k, t.ex);
+    html += `<button class="fila-l text-avis" data-act="edita-text" data-k="${t.k}"><span class="cos"><span class="fila" style="gap:8px"><strong>${esc(t.nom)}</strong>${canviat(t.k) ? '<span class="xip or">Canviat</span>' : ''}</span>
+      ${previAvis(tt, tx)}</span>${ic('chev', 'chev')}</button>`;
+  });
+  return html;
+}
+function refrescaPreviText() {
+  const ed = ui.textEd; if (!ed) return;
+  const [tt, tx] = ompleText(ed.k, TEXT_AVIS[ed.k].ex, ed);
+  const p = document.getElementById('previ-text'); if (p) p.innerHTML = previAvis(tt, tx);
+  const a = document.getElementById('alertes-text'); if (a) a.innerHTML = avisosText(ed.k, ed).map(x => `<p class="alerta-text">⚠️ ${x}</p>`).join('');
+  const b = document.querySelector('[data-act="desa-text"]'); if (b) b.disabled = !ed.titol.trim();
+}
+
 function vistaMes() {
   const p = jo();
   const meus = E.pals[p.id];
@@ -1513,6 +1622,10 @@ function vistaMes() {
     ${seccioConnecta()}
     ${p.cap ? cartaTemporades() : ''}
 
+    ${p.cap ? `<div class="seccio"><h2>Textos dels avisos</h2></div>
+    <div class="files"><button class="fila-l" data-act="vista" data-v="textos"><span class="icona-q">${ic('campana')}</span>
+      <span class="cos"><strong>Canvia el que diuen els avisos</strong><span class="minuscul">Amb la vista prèvia de com sortiran al mòbil${Object.keys(E.textos || {}).length ? ` · ${Object.keys(E.textos).length} canviats` : ''}</span></span>${ic('chev', 'chev')}</button></div>` : ''}
+
     ${p.cap ? `<div class="seccio"><h2>Funcions de l'app</h2></div>
     <section class="carta"><p class="minuscul" style="margin:0 0 10px">Activa o amaga parts de l'app per a tota la colla.</p>
       ${FUNCIONS.map(([k, t, i]) => `<label class="interruptor"><span class="fila" style="gap:10px">${ic(i)} ${t}</span><input type="checkbox" data-funcio="${k}" ${fun(k) ? 'checked' : ''}></label>`).join('')}
@@ -1527,7 +1640,7 @@ function vistaMes() {
     </section>
     ${p.cap && nuvolActiu() ? `<section class="carta"><h3>Quines vols rebre?</h3>
       <p class="minuscul" style="margin:0 0 10px">Només per als caps de colla. La resta de la colla les rep totes.</p>
-      ${TIPUS_NOTIF.map(([k, t]) => `<label class="interruptor">${t}<input type="checkbox" data-pref="${k}" ${(E.prefs?.[E.jo] || {})[k] !== false ? 'checked' : ''}></label>`).join('')}
+      ${TIPUS_NOTIF.map(([k, t]) => `<label class="interruptor">${t}<input type="checkbox" data-pref="${k}" ${prefActiva(E.prefs?.[E.jo], k) ? 'checked' : ''}></label>`).join('')}
     </section>` : ''}
 
     <div class="seccio"><h2>Instal·la-la al mòbil</h2></div>
@@ -1585,7 +1698,7 @@ function pinta(anima = true) {
     return `<button class="${ui.vista === k || (k === 'mes' && ui.vista === 'full') ? 'actiu' : ''}" data-act="vista" data-v="${k}" aria-label="${t}">${ic(k)}${t}${punt ? '<span class="punt"></span>' : ''}</button>`;
   }).join('');
   if (ui.vista === 'quotes' && !fun('quotes')) ui.vista = 'inici';
-  const vistes = { inici: vistaInici, assajos: vistaAssajos, assistencia: vistaAssistencia, quotes: vistaQuotes, mes: vistaMes, full: vistaFull, fitxa: vistaFitxa };
+  const vistes = { inici: vistaInici, assajos: vistaAssajos, assistencia: vistaAssistencia, quotes: vistaQuotes, mes: vistaMes, full: vistaFull, fitxa: vistaFitxa, textos: vistaTextos };
   const tw = $('.taula-wrap'), sx = tw?.scrollLeft, sy = tw?.scrollTop;
   $('#vista').innerHTML = `<div class="${anima ? 'vista' : ''}">${vistes[ui.vista]()}</div>`;
   const tw2 = $('.taula-wrap');
@@ -1604,7 +1717,7 @@ const accions = {
     const a = E.actes.find(x => x.id === d.a);
     const abans = a.resposta[E.jo]?.v;
     a.resposta[E.jo] = { v: d.r, motiu: a.resposta[E.jo]?.motiu || '' };
-    if (abans !== d.r) avisaCaps('resposta', d.r === 'si' ? 'Hi serà' : 'No hi serà', `${nom(E.jo)} ${d.r === 'si' ? 'vindrà' : 'no vindrà'} a l'assaig del ${diaHora(a.data).toLowerCase()}.`);
+    if (abans !== d.r) avisaCapsT('resposta', d.r === 'si' ? 'hi-sera' : 'no-hi-sera', { nom: nom(E.jo), dia: diaHora(a.data).toLowerCase() });
     toast(d.r === 'si' ? 'Perfecte, t’hi esperem!' : 'Apuntat. Si vols, digues el motiu.');
     return true;
   },
@@ -1621,11 +1734,11 @@ const accions = {
       ui.justFins = undefined; ui.motiuTemp = undefined;
       const quan = fins > ini ? `del ${diaCurt(ini)} al ${diaCurt(fins)}` : diaHora(a.data).toLowerCase();
       toast(`Demanat ${fins > ini ? quan : ''}. Un cap ho ha d'aprovar.`.replace('  ', ' ').replace(' .', '.'));
-      avisaCaps('justificacio', 'Justificació per aprovar', `${nom(E.jo)}: ${m} (${quan}).`);
+      avisaCapsT('justificacio', 'just-nova', { nom: nom(E.jo), motiu: m, quan });
       return true;
     }
     a.resposta[E.jo].motiu = m; ui.motiuTemp = undefined; toast('Motiu desat');
-    if (m) avisaCaps('resposta', 'No hi serà', `${nom(E.jo)} no vindrà a l'assaig del ${diaHora(a.data).toLowerCase()}: ${m}`);
+    if (m) avisaCapsT('resposta', 'no-hi-sera-motiu', { nom: nom(E.jo), dia: diaHora(a.data).toLowerCase(), motiu: m });
     return true;
   },
   'just-toggle': () => { ui.justFins = ui.justFins === undefined ? '' : undefined; return true; },
@@ -1644,8 +1757,7 @@ const accions = {
       await aplicaJustAlFull(k, estat);
     }
     toast(estat === 'aprovada' ? 'Justificació aprovada' : 'Justificació rebutjada');
-    notifica(estat === 'aprovada' ? 'Falta justificada' : 'Justificació no aprovada',
-      estat === 'aprovada' ? `T'hem aprovat la justificació: ${motiu}.` : `Un cap no ha aprovat la justificació (${motiu}). Si no hi pots anar, parla-hi.`, [pid], 'avis');
+    avisa(estat === 'aprovada' ? 'just-ok' : 'just-no', { motiu }, [pid], 'avis');
     // Després de l'avís al membre, perquè no el tapi.
     if (senseFullN) toast(`Aprovada, però ${senseFullN === 1 ? "aquell assaig ja tenia" : `${senseFullN} assajos ja tenien`} la llista passada: perquè surti justificat al full, ho ha de desar algú amb un compte que el pugui editar.`);
     return true;
@@ -1684,7 +1796,10 @@ const accions = {
     const ja = o.vots.includes(E.jo);
     if (!v.multi) v.opcions.forEach(x => x.vots = x.vots.filter(i => i !== E.jo));
     o.vots = ja ? o.vots.filter(x => x !== E.jo) : [...o.vots.filter(x => x !== E.jo), E.jo];
-    if (!ja) avisaCaps('vot', 'Vot nou', `${nom(E.jo)} ha votat “${o.text || (o.data ? diaHora(o.data) : '')}” a “${v.titol}”.`);
+    if (!ja) {
+      const colla = new Set(E.persones.map(x => x.id)), han = new Set(v.opcions.flatMap(x => x.vots).filter(id => colla.has(id)));
+      avisaCapsT('vot', 'vot-nou', { nom: nom(E.jo), opcio: o.text || (o.data ? diaHora(o.data) : ''), enquesta: v.titol, votats: han.size, total: colla.size });
+    }
     return true;
   },
   tria: d => {
@@ -1701,10 +1816,10 @@ const accions = {
       }));
       E.actes.push(acte);
       text = `Assaig: ${diaHora(o.data)}, ${acte.lloc}.`;
-      notifica('Assaig fixat', text, null, 'assaig');
+      avisa('assaig-fixat', { dia: diaHora(o.data), lloc: acte.lloc }, null, 'assaig');
     } else {
       text = `${v.titol} → ${o.text}`;
-      notifica('Resultat de l’enquesta', text, null, 'enquesta');
+      avisa('resultat', { enquesta: v.titol, resultat: o.text }, null, 'enquesta');
     }
     E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text });
   },
@@ -1720,6 +1835,7 @@ const accions = {
     if (!pr) return true;
     (E.faltes ||= []).push({ id: uid(), clau: pr.clau, persona: pr.persona, data: pr.data, motiu: pr.motiu, tipus: d.t === 'greu' ? 'greu' : 'lleu', estat: d.t === 'descarta' ? 'descartada' : 'confirmada', de: E.jo });
     toast(d.t === 'descarta' ? 'Descartada' : `Falta ${d.t} posada a ${nom(pr.persona)}`);
+    if (d.t !== 'descarta') avisaFalta(pr.persona, d.t, pr.motiu);
     return true;
   },
   'falta-tipus': d => { ui.novaFalta = { ...(ui.novaFalta || { motiu: '' }), tipus: d.t }; return true; },
@@ -1729,6 +1845,7 @@ const accions = {
     (E.faltes ||= []).push({ id: uid(), persona: d.p, data: new Date().toISOString().slice(0, 10), motiu: nf.motiu.trim(), tipus: nf.tipus, estat: 'confirmada', de: E.jo });
     ui.novaFalta = null;
     toast(`Falta ${nf.tipus} posada a ${nom(d.p)}`);
+    avisaFalta(d.p, nf.tipus, nf.motiu.trim());
     return true;
   },
   'falta-treu': d => {
@@ -1739,6 +1856,29 @@ const accions = {
     toast('Falta treta'); return true;
   },
   'pals-de': d => { const v = E.pals[d.p]; E.pals[d.p] = Math.max(0, Math.min(MAX_PALS, (v ?? 0) + (v === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
+  'edita-text': d => { const t = E.textos?.[d.k] || {}, def = TEXT_AVIS[d.k]; ui.textEd = { k: d.k, titol: t.titol ?? def.titol, text: t.text ?? def.text }; ui.textCamp = 'text'; ui.textCaret = null; scrollTo({ top: 0 }); return true; },
+  'tanca-text': () => { ui.textEd = null; scrollTo({ top: 0 }); return true; },
+  'insereix-var': d => {
+    const ed = ui.textEd, camp = ui.textCamp || 'text', v = ed[camp], pos = ui.textCaret ?? v.length;
+    const afegit = `[${d.v}]`, abans = v.slice(0, pos), despres = v.slice(pos);
+    const sep = abans && !/\s$/.test(abans) ? ' ' : '';
+    ed[camp] = abans + sep + afegit + (despres && !/^[\s.,:;!?)]/.test(despres) ? ' ' : '') + despres;
+    ui.textCaret = pos + sep.length + afegit.length;
+    setTimeout(() => { const el = document.querySelector(`[data-te="${camp}"]`); if (el) { el.focus(); el.setSelectionRange(ui.textCaret, ui.textCaret); } }, 0);
+    return true;
+  },
+  'desa-text': () => {
+    const ed = ui.textEd, def = TEXT_AVIS[ed.k];
+    E.textos ||= {};
+    if (ed.titol === def.titol && ed.text === def.text) delete E.textos[ed.k];
+    else E.textos[ed.k] = { titol: ed.titol.trim(), text: ed.text.trim() };
+    ui.textEd = null; toast('Text desat per a tota la colla'); scrollTo({ top: 0 }); return true;
+  },
+  'original-text': () => {
+    const def = TEXT_AVIS[ui.textEd.k];
+    ui.textEd = { ...ui.textEd, titol: def.titol, text: def.text }; ui.textCaret = null;
+    toast("Text original recuperat: toca Desa perquè quedi així"); return true;
+  },
   'tria-avis-vot': d => {
     const m = ((ui.noAvisar ||= {})[d.v] ||= new Set());
     m.has(d.p) ? m.delete(d.p) : m.add(d.p);
@@ -1750,7 +1890,7 @@ const accions = {
     const fora = ui.noAvisar?.[v.id] || new Set();
     const falten = E.persones.filter(x => !han.has(x.id) && !fora.has(x.id)).map(x => x.id);
     if (!falten.length) return toast('No hi ha ningú marcat per avisar'), true;
-    notifica('Falta el teu vot', `“${v.titol}”: vota abans del ${diaHora(v.fins).toLowerCase()}.`, falten, 'enquesta');
+    avisa('falta-vot', { enquesta: v.titol, termini: quanCurt(v.fins) }, falten, 'enquesta');
     toast(`Avís enviat a ${falten.length} ${falten.length === 1 ? 'persona' : 'persones'}`);
     return true;
   },
@@ -1763,7 +1903,7 @@ const accions = {
     if (E.actes.some(a => a.data.slice(0, 10) === f.data.slice(0, 10))) return toast('Aquest dia ja hi ha un assaig'), true;
     const acte = { id: uid(), data: f.data, lloc: f.lloc.trim() || 'Local de la colla', pals: palsNum(f.pals), temporada: temporadaActual(), resposta: {}, llista: null };
     E.actes.push(acte);
-    if (f.avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
+    if (f.avisa) avisa('assaig-nou', { dia: diaHora(acte.data), lloc: acte.lloc }, null, 'assaig');
     ui.nouAssaig = null;
     toast(f.avisa ? 'Assaig fixat i colla avisada' : 'Assaig fixat');
     return true;
@@ -1778,7 +1918,7 @@ const accions = {
     const fins = f.fins || finsPerDefecte(hores[0]);
     opcions.sort((a, b) => (a.data ? 0 : 1) - (b.data ? 0 : 1) || (a.data || '').localeCompare(b.data || ''));
     E.enquestes.unshift({ id: uid(), titol: f.titol.trim(), lloc: hores.length ? (f.lloc.trim() || 'Local de la colla') : '', multi: f.multi, fins, tancada: false, de: E.jo, temporada: temporadaActual(), opcions });
-    notifica('Nova enquesta', `${f.titol.trim()} Vota a l'app.`, null, 'enquesta');
+    avisa('enquesta-nova', { enquesta: f.titol.trim() }, null, 'enquesta');
     ui.form = formBuit(); ui.formObert = false;
   },
   avis: () => {
@@ -1788,7 +1928,7 @@ const accions = {
     if (per && !per.length) return toast("Tria a qui va l'avís"), true;
     E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text, ...(per ? { per } : {}) });
     ui.avis = ''; ui.avisTots = true; ui.avisPer = [];
-    notifica(per ? 'Avís per a tu' : 'Avís dels caps de colla', text, per, 'avis');
+    avisa(per ? 'avis-persona' : 'avis-colla', { missatge: text }, per, 'avis');
   },
   pestanya: d => { ui.pestanya = d.p; return true; },
   'tria-acte': d => { ui.acte = d.a; return true; },
@@ -1812,14 +1952,14 @@ const accions = {
   'avisa-sota': () => {
     const per = E.persones.filter(x => { const p = percentatge(x.id); return p !== null && p < MINIM; }).map(x => x.id);
     if (!per.length) return toast('Ningú no va per sota'), true;
-    const text = `Ara mateix vas per sota del ${MINIM} % d'assistència que cal per sortir per la festa major. Encara hi ets a temps: t'esperem als assajos!`;
+    const [titol, text] = ompleText('sota-minim', { minim: MINIM });
     E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text, per });
-    notifica('Avís per a tu', text, per, 'avis');
+    notifica(titol, text, per, 'avis');
   },
   pagat: d => {
     const q = E.quotes.find(x => x.id === d.q);
     q.estat[E.jo] = 'pendent'; toast('Fet! Ho hem dit als caps de colla.');
-    avisaCaps('pagat', 'Pagament per confirmar', `${nom(E.jo)} diu que ha pagat “${q.titol}” (${euros(q.import)}).`);
+    avisaCapsT('pagat', 'pagat', { nom: nom(E.jo), concepte: q.titol, import: euros(q.import) });
     return true;
   },
   desfes: d => { delete E.quotes.find(q => q.id === d.q).estat[E.jo]; return true; },
@@ -1830,8 +1970,9 @@ const accions = {
     if (!titol || !(imp > 0)) return toast("Posa-hi el concepte i l'import"), true;
     if (!ui.quota.tots && !ui.quota.qui.length) return toast('Tria qui ha de pagar'), true;
     E.quotes.unshift({ id: uid(), titol, import: imp, qui: ui.quota.tots ? null : [...ui.quota.qui], estat: {}, temporada: temporadaActual() });
+    const qui = ui.quota.tots ? null : [...ui.quota.qui];
     ui.quota = quotaBuida();
-    notifica('Nou pagament', `${titol}: ${euros(imp)}`, ui.quota.tots ? null : [...ui.quota.qui], 'pagament');
+    avisa('quota', { concepte: titol, import: euros(imp) }, qui, 'pagament');
   },
   'obre-full': d => { ui.modeTaula = false; ui.font = d.f; ui.fullNom = null; ui.cel = null; ui.cerca = ''; ui.vista = 'full'; scrollTo({ top: 0 }); return false; },
   'tria-full': d => { ui.fullNom = d.f; ui.cel = null; return true; },
@@ -1973,10 +2114,10 @@ const accions = {
     if (!c.hora) return toast("Tria l'hora"), true;
     const acte = { id: uid(), data: `${ui.dia}T${c.hora}`, lloc: c.lloc.trim() || 'Local de la colla', pals: palsNum(c.pals), temporada: temporadaActual(), resposta: {}, llista: null };
     E.actes.push(acte);
-    const avisa = c.avisa && new Date(acte.data) > new Date();
-    if (avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
+    const ambAvis = c.avisa && new Date(acte.data) > new Date();
+    if (ambAvis) avisa('assaig-nou', { dia: diaHora(acte.data), lloc: acte.lloc }, null, 'assaig');
     ui.calAssaig = null;
-    toast(avisa ? 'Assaig afegit i colla avisada' : 'Assaig afegit'); return true;
+    toast(ambAvis ? 'Assaig afegit i colla avisada' : 'Assaig afegit'); return true;
   },
   tots: d => { Object.keys(ui.marques.v).forEach(k => ui.marques.v[k] = d.v === '1'); return true; },
   'avis-persona': d => { const q = ui.avisPer || []; ui.avisPer = q.includes(d.p) ? q.filter(x => x !== d.p) : [...q, d.p]; return true; },
@@ -2027,6 +2168,7 @@ document.addEventListener('input', e => {
   else if (t.dataset.f) ui.form[t.dataset.f] = t.value;
   else if (t.dataset.oi !== undefined) ui.form.opcions[+t.dataset.oi].v = t.value;
   else if (t.dataset.esp) (ui.esp ||= {})[t.dataset.esp] = t.value;
+  else if (t.dataset.te && ui.textEd) { ui.textEd[t.dataset.te] = t.value; ui.textCamp = t.dataset.te; ui.textCaret = t.selectionStart; refrescaPreviText(); }
   else if (t.hasAttribute('data-nou-membre')) ui.nouMembre = t.value;
   else if (t.hasAttribute('data-nova-temp')) ui.novaTemp = t.value;
   else if (t.id === 'motiu') ui.motiuTemp = t.value;
@@ -2046,6 +2188,12 @@ document.addEventListener('input', e => {
     filtra();
   }
 });
+
+// On és el cursor als camps dels textos dels avisos (per afegir-hi [nom], [dia]…).
+['focusout', 'keyup', 'click'].forEach(ev => document.addEventListener(ev, e => {
+  const t = e.target;
+  if (t?.dataset?.te && ui.textEd) { ui.textCamp = t.dataset.te; ui.textCaret = t.selectionStart; }
+}));
 
 function filtra() {
   const q = (ui.cerca || '').trim().toLowerCase();
