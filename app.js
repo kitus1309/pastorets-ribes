@@ -1039,14 +1039,40 @@ function cartaInvitacio() {
   </section>`;
 }
 
+// Qui té l'app instal·lada i els avisos activats (només ho veuen els caps).
+function carregaDispositius() {
+  if (ui.dispositius || ui.carregantDisp || !nuvolActiu() || !jo()?.cap) return;
+  ui.carregantDisp = true;
+  NUVOL.db.rpc('estat_dispositius').then(({ data }) => {
+    ui.dispositius = Object.fromEntries((data || []).map(d => [d.persona, d]));
+    ui.carregantDisp = false;
+    if (ui.vista === 'mes') pinta(false);
+  }, () => { ui.carregantDisp = false; });
+}
+function estatMobil(pid) {
+  const d = ui.dispositius?.[pid];
+  if (!ui.dispositius) return '';
+  if (!d) return '<span class="minuscul disp no">Encara no ha entrat a l\'app</span>';
+  return `<span class="minuscul disp"><span class="${d.instal_lada ? 'si' : 'no'}">${d.instal_lada ? '📱 Té l\'app' : '📱 Sense instal·lar'}</span> · <span class="${d.avisos ? 'si' : 'no'}">${d.avisos ? '🔔 Avisos activats' : '🔕 Sense avisos'}</span></span>`;
+}
+function resumDispositius() {
+  if (!ui.dispositius) return '';
+  const ds = E.persones.map(x => ui.dispositius[x.id]);
+  const app = ds.filter(d => d?.instal_lada).length, avisos = ds.filter(d => d?.avisos).length, fora = ds.filter(d => !d).length;
+  const t = n => n === 1 ? 'té' : 'tenen';
+  return `<p class="minuscul" style="margin:-4px 2px 10px">📱 ${app} ${t(app)} l'app instal·lada · 🔔 ${avisos} ${t(avisos)} els avisos activats${fora ? ` · ${fora} encara no ${fora === 1 ? 'ha entrat' : 'han entrat'}` : ''}</p>`;
+}
+
 function seccioColla() {
   const cap = jo().cap;
+  if (cap) carregaDispositius();
   return `<div class="seccio"><h2>La colla (${E.persones.length})</h2>${cap ? `<button class="enllac" data-act="importa-colla">Importa-la del full</button>` : ''}</div>
+    ${cap ? resumDispositius() : ''}
     ${ui.invitacio ? cartaInvitacio() : ''}
     <div class="files">${E.persones.map(x => ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num ? `<span class="minuscul">Núm. ${x.num}</span>` : ''}</span>
+      : `<div class="fila-l">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num ? `<span class="minuscul">Núm. ${x.num}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
         ${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
           <button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
@@ -1173,7 +1199,7 @@ function pinta(anima = true) {
 // ---------- Accions ----------
 // Les accions que tornen true no tornen a animar la vista (canvis petits).
 const accions = {
-  vista: d => { ui.vista = d.v; ui.cerca = ''; scrollTo({ top: 0 }); return false; },
+  vista: d => { ui.vista = d.v; ui.cerca = ''; if (d.v === 'mes') ui.dispositius = null; scrollTo({ top: 0 }); return false; },
   resposta: d => {
     const a = E.actes.find(x => x.id === d.a);
     const abans = a.resposta[E.jo]?.v;

@@ -190,3 +190,24 @@ select cron.schedule('sincronitza-full', '*/5 * * * *', $$
     body := '{"sincronitza": true}'::jsonb
   );
 $$);
+
+-- Estat dels mòbils: cada membre diu si té l'app instal·lada; els caps ho veuen amb els avisos.
+alter table public.usuaris add column if not exists instal_lada boolean not null default false;
+alter table public.usuaris add column if not exists vist timestamptz;
+
+create or replace function public.marca_dispositiu(p_instal_lada boolean) returns void
+language sql security definer set search_path = public as $$
+  update public.usuaris set instal_lada = instal_lada or p_instal_lada, vist = now() where uid = auth.uid();
+$$;
+grant execute on function public.marca_dispositiu(boolean) to authenticated;
+
+create or replace function public.estat_dispositius()
+returns table (persona text, instal_lada boolean, avisos boolean, vist timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.soc_cap() then raise exception 'Només els caps'; end if;
+  return query
+    select u.persona, bool_or(u.instal_lada), exists (select 1 from public.subscripcions s where s.persona = u.persona), max(u.vist)
+    from public.usuaris u group by u.persona;
+end $$;
+grant execute on function public.estat_dispositius() to authenticated;

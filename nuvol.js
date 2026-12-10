@@ -176,6 +176,8 @@ async function comença() {
   // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
   sincronitzaFull();
   verificaCap(true);
+  // Els caps poden veure qui té l'app instal·lada (i qui té els avisos activats).
+  NUVOL.db.rpc('marca_dispositiu', { p_instal_lada: typeof INSTAL·LADA !== 'undefined' && INSTAL·LADA }).then(() => {}, () => {});
   // Si ja havia donat permís, es torna a apuntar (per si ha canviat de sessió o de clau).
   if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
 }

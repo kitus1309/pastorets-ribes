@@ -442,3 +442,7 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .just-estat { margin: 10px 2px 0; }
 .xips-tria { display: flex; flex-wrap: wrap; gap: 8px; }
 .xips-tria .xip { cursor: pointer; border: 0; font: inherit; font-size: 13px; }
+
+.disp { display: block; margin-top: 2px; }
+.disp .no { opacity: .6; }
+.disp.no { opacity: .6; }
