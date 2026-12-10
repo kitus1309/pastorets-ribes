@@ -128,7 +128,7 @@ function pantallaEntrada(missatge = '') {
       <input id="codi" class="camp" maxlength="6" autocomplete="one-time-code" autocapitalize="characters" placeholder="Codi de 6 lletres" aria-label="Codi d'invitació">
       <button class="boto" id="entra" style="width:100%">Entra</button>
       ${missatge ? `<p class="error-entrada">${esc(missatge)}</p>` : ''}
-      <p class="minuscul">No tens codi? Demana'l a un cap de colla.</p>
+      <p class="minuscul">${ES_IOS && INSTAL·LADA ? "Aquesta icona és d'abans. Esborra-la, obre l'enllaç que t'han enviat i torna-la a afegir a la pantalla d'inici: després entrarà sola." : "No tens codi? Demana'l a un cap de colla."}</p>
     </div>`;
   $('#menu').innerHTML = '';
   const camp = $('#codi');
@@ -164,23 +164,13 @@ async function comença() {
 
 // El codi de l'enllaç es guarda perquè ningú l'hagi d'escriure mai: ni a la web ni a l'app instal·lada.
 // A l'iPhone, l'app de la pantalla d'inici no comparteix la sessió amb Safari; per això l'adreça que es
-// desa a la pantalla d'inici porta el codi (a la barra d'adreces i al manifest).
+// desa a la pantalla d'inici porta el codi. A l'iPhone no hi ha manifest (vegeu index.html), perquè es desi aquesta adreça.
 const CODI_LOCAL = 'pastorets-codi';
 function recordaCodi(codi) {
   try { localStorage.setItem(CODI_LOCAL, codi); } catch {}
   const amb = `${location.pathname}#entra=${codi}`;
-  if (ES_IOS && !INSTAL·LADA) { history.replaceState(null, '', amb); posaManifest(codi); }
+  if (ES_IOS && !INSTAL·LADA) history.replaceState(null, '', amb);
   else history.replaceState(null, '', location.pathname);
-}
-function posaManifest(codi) {
-  const base = new URL('./', location.href).href;
-  const m = {
-    name: 'Pastorets de Ribes', short_name: 'Pastorets', lang: 'ca', display: 'standalone',
-    start_url: `${base}#entra=${codi}`, scope: base, background_color: '#f4f6fb', theme_color: '#24467f',
-    icons: [{ src: base + 'icona-512.png', sizes: '512x512', type: 'image/png' }, { src: base + 'icona-180.png', sizes: '180x180', type: 'image/png' }],
-  };
-  const l = document.querySelector('link[rel="manifest"]');
-  if (l) l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m));
 }
 
 async function arrencaNuvol() {
