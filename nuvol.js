@@ -37,6 +37,7 @@ function esclata(E) {
     Object.entries(estat || {}).forEach(([pid, v]) => posa('pagament', `${id}|${pid}`, { quota: id, v }, pid));
   });
   Object.entries(E.pals || {}).forEach(([pid, n]) => { if (n) posa('pal', pid, { v: n }, pid); });
+  Object.entries(E.prefs || {}).forEach(([pid, v]) => posa('prefs', pid, v, pid));
   posa('config', 'funcions', E.funcions);
   posa('config', 'fonts', FONTS);
   posa('config', 'docs', DOCS);
@@ -57,6 +58,7 @@ function ajunta(regs, local) {
   const quo = Object.fromEntries(quotes.map(q => [q.id, q]));
   de('pagament').forEach(r => { if (quo[r.dades.quota]) quo[r.dades.quota].estat[r.persona] = r.dades.v; });
   const pals = Object.fromEntries(de('pal').map(r => [r.persona, r.dades.v]));
+  const prefs = Object.fromEntries(de('prefs').map(r => [r.id, r.dades]));
   const cfg = id => regs.get(clau('config', id))?.dades;
   const fonts = cfg('fonts'), docs = cfg('docs');
   if (fonts) FONTS.splice(0, FONTS.length, ...(fonts.llista || fonts));
@@ -64,7 +66,7 @@ function ajunta(regs, local) {
   return {
     ...Object.fromEntries(CAMPS_LOCALS.map(k => [k, local[k] || {}])),
     jo: NUVOL.persona, origen: 'nuvol',
-    persones, actes, enquestes, quotes, pals,
+    persones, actes, enquestes, quotes, pals, prefs,
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
   };
@@ -218,7 +220,11 @@ async function subscriuPush() {
   if (error) throw error;
 }
 
-async function enviaPush(titol, text) {
-  const { error } = await NUVOL.db.functions.invoke('notifica', { body: { titol, text } });
+async function enviaPushCaps(titol, text, tipus) {
+  await NUVOL.enviant;
+  NUVOL.db.functions.invoke('notifica', { body: { titol, text, tipus, aCaps: true } }).catch(() => {});
+}
+async function enviaPush(titol, text, per = null, tipus = 'avis') {
+  const { error } = await NUVOL.db.functions.invoke('notifica', { body: { titol, text, tipus, ...(per && per.length ? { per } : {}) } });
   if (error) toast("L'avís s'ha desat, però no s'ha pogut enviar la notificació");
 }

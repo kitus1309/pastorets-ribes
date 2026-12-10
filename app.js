@@ -103,7 +103,7 @@ function dadesInicials() {
       { id: 'q1', titol: 'Quota de Sant Pere 2026', import: 10, estat: Object.fromEntries([1, 2, 3, 5, 7, 8, 9, 11, 12].map(i => ['p' + i, 'confirmat'])) },
       { id: 'q2', titol: 'Sopar de pizzes', import: 5, qui: ['p0', 'p1', 'p3', 'p5', 'p7', 'p8', 'p10', 'p12'], estat: { p1: 'confirmat', p3: 'pendent', p7: 'confirmat', p8: 'confirmat', p10: 'pendent' } }
     ],
-    funcions: { enquestes: true, quotes: true, pals: true, avisos: true },
+    funcions: { enquestes: true, quotes: true, pals: true, avisos: true }, prefs: {},
     edicions: {},
     filesNoves: {},
     pals: { p1: 1, p3: 2, p4: 1, p7: 1, p8: 2, p10: 1, p11: 1, p13: 1 }
@@ -183,11 +183,29 @@ function toast(t) {
 
 // Amb dades compartides, el servidor envia la notificació a tota la colla (menys a qui l'envia).
 // Al prototip, només surt en aquest dispositiu.
-async function notifica(titol, cos) {
+// "per": llista d'identificadors de persona; si és buida o null, va a tota la colla.
+async function notifica(titol, cos, per = null, tipus = 'avis') {
   toast(`${titol}: ${cos}`);
-  if (nuvolActiu()) { if (jo()?.cap) enviaPush(titol, cos); return; }
+  if (nuvolActiu()) { if (jo()?.cap) enviaPush(titol, cos, per, tipus); return; }
   notificaLocal(titol, cos);
 }
+// Avisos només per als caps de colla (els pot enviar qualsevol membre en fer una acció).
+function avisaCaps(tipus, titol, cos) {
+  if (nuvolActiu()) enviaPushCaps(titol, cos, tipus);
+}
+
+// Tipus de notificacions que cada cap pot activar o desactivar.
+const TIPUS_NOTIF = [
+  ['recordatori', "Recordatori una hora abans de l'assaig"],
+  ['resposta', "Algú diu si vindrà a l'assaig"],
+  ['vot', 'Algú vota una enquesta'],
+  ['pagat', 'Algú diu que ha pagat'],
+  ['avis', 'Avisos dels altres caps'],
+  ['enquesta', 'Enquestes noves i resultats'],
+  ['assaig', 'Assajos fixats'],
+  ['pagament', 'Pagaments nous'],
+];
+
 async function notificaLocal(titol, cos) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
@@ -298,12 +316,15 @@ function vistaInici() {
 
     ${fun('avisos') ? `<div class="seccio"><h2>Avisos</h2></div>
     ${p.cap ? `<section class="carta">
-      <label class="camp"><span>Nou avís per a tota la colla</span>
+      <label class="camp"><span>Nou avís</span>
       <textarea class="entrada" id="nou-avis" data-f="avis" placeholder="Diumenge porteu els pals…">${esc(ui.avis)}</textarea></label>
+      <label class="interruptor">Per a tota la colla<input type="checkbox" data-a-f="tots" ${ui.avisTots !== false ? 'checked' : ''}></label>
+      ${ui.avisTots !== false ? '' : `<div class="camp"><span>Per a qui? (${(ui.avisPer || []).length})</span>
+        <div class="xips-tria">${E.persones.filter(x => x.id !== E.jo).map(x => `<button class="xip-tria ${(ui.avisPer || []).includes(x.id) ? 'on' : ''}" data-act="avis-persona" data-p="${x.id}">${av(x.id, 'p')}${esc(x.nom)}</button>`).join('')}</div></div>`}
       <button class="boto ample" data-act="avis">${ic('envia')} Envia l'avís</button>
-      <p class="minuscul" style="margin:8px 0 0;text-align:center">Arribarà com a notificació al mòbil de tothom.</p></section>` : ''}
-    <div class="files">${E.avisos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(a => `
-      <div class="avis">${av(a.de)}<div class="cos"><span class="qui">${esc(nom(a.de))}</span> <span class="minuscul">· ${diaHora(a.data)}</span>
+      <p class="minuscul" style="margin:8px 0 0;text-align:center">${ui.avisTots !== false ? 'Arribarà com a notificació al mòbil de tothom.' : 'Arribarà com a notificació només a les persones triades.'}</p></section>` : ''}
+    <div class="files">${E.avisos.filter(a => p.cap || !a.per || a.de === p.id || a.per.includes(p.id)).slice().sort((a, b) => b.data.localeCompare(a.data)).map(a => `
+      <div class="avis">${av(a.de)}<div class="cos"><span class="qui">${esc(nom(a.de))}</span> <span class="minuscul">· ${diaHora(a.data)}${a.per ? ` · per a ${a.per.includes(p.id) && !p.cap ? 'tu' : a.per.map(nom).join(', ')}` : ''}</span>
       <div class="text">${esc(a.text)}</div>${p.cap ? `<div style="margin-top:6px">${botoElimina('avis', a.id)}</div>` : ''}</div></div>`).join('') || '<p class="buit">Cap avís.</p>'}</div>` : ''}`;
 }
 
@@ -972,6 +993,10 @@ function vistaMes() {
       <div class="minuscul">${perm === 'granted' ? 'Et sortiran els avisos i els assajos nous.' : perm === 'denied' ? 'Les has bloquejades. Activa-les a la configuració del navegador.' : perm === 'cap' ? "A l'iPhone, primer afegeix l'app a la pantalla d'inici." : 'Assajos nous, avisos i enquestes.'}</div></div>
       ${perm === 'default' ? `<button class="boto petit" data-act="activa-notif">Activa</button>` : perm === 'granted' ? `<button class="boto petit sec" data-act="prova-notif">Prova</button>` : ''}
     </section>
+    ${p.cap && nuvolActiu() ? `<section class="carta"><h3>Quines vols rebre?</h3>
+      <p class="minuscul" style="margin:0 0 10px">Només per als caps de colla. La resta de la colla les rep totes.</p>
+      ${TIPUS_NOTIF.map(([k, t]) => `<label class="interruptor">${t}<input type="checkbox" data-pref="${k}" ${(E.prefs?.[E.jo] || {})[k] !== false ? 'checked' : ''}></label>`).join('')}
+    </section>` : ''}
 
     <div class="seccio"><h2>Instal·la-la al mòbil</h2></div>
     <section class="carta" style="display:flex;gap:14px">
@@ -1012,17 +1037,25 @@ const accions = {
   vista: d => { ui.vista = d.v; ui.cerca = ''; scrollTo({ top: 0 }); return false; },
   resposta: d => {
     const a = E.actes.find(x => x.id === d.a);
+    const abans = a.resposta[E.jo]?.v;
     a.resposta[E.jo] = { v: d.r, motiu: a.resposta[E.jo]?.motiu || '' };
+    if (abans !== d.r) avisaCaps('resposta', d.r === 'si' ? 'Hi serà' : 'No hi serà', `${nom(E.jo)} ${d.r === 'si' ? 'vindrà' : 'no vindrà'} a l'assaig del ${diaHora(a.data).toLowerCase()}.`);
     toast(d.r === 'si' ? 'Perfecte, t’hi esperem!' : 'Apuntat. Si vols, digues el motiu.');
     return true;
   },
-  motiu: d => { E.actes.find(x => x.id === d.a).resposta[E.jo].motiu = $('#motiu').value.trim(); toast('Motiu desat'); return true; },
+  motiu: d => {
+    const a = E.actes.find(x => x.id === d.a), m = $('#motiu').value.trim();
+    a.resposta[E.jo].motiu = m; toast('Motiu desat');
+    if (m) avisaCaps('resposta', 'No hi serà', `${nom(E.jo)} no vindrà a l'assaig del ${diaHora(a.data).toLowerCase()}: ${m}`);
+    return true;
+  },
   vota: d => {
     const v = E.enquestes.find(x => x.id === d.v);
     const o = v.opcions.find(x => x.id === d.o);
     const ja = o.vots.includes(E.jo);
     if (!v.multi) v.opcions.forEach(x => x.vots = x.vots.filter(i => i !== E.jo));
     o.vots = ja ? o.vots.filter(x => x !== E.jo) : [...o.vots.filter(x => x !== E.jo), E.jo];
+    if (!ja) avisaCaps('vot', 'Vot nou', `${nom(E.jo)} ha votat “${o.text || (o.data ? diaHora(o.data) : '')}” a “${v.titol}”.`);
     return true;
   },
   tria: d => {
@@ -1035,10 +1068,10 @@ const accions = {
       o.vots.forEach(pid => acte.resposta[pid] = { v: 'si', motiu: '' });
       E.actes.push(acte);
       text = `Assaig: ${diaHora(o.data)}, ${acte.lloc}.`;
-      notifica('Assaig fixat', text);
+      notifica('Assaig fixat', text, null, 'assaig');
     } else {
       text = `${v.titol} → ${o.text}`;
-      notifica('Resultat de l’enquesta', text);
+      notifica('Resultat de l’enquesta', text, null, 'enquesta');
     }
     E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text });
   },
@@ -1056,15 +1089,17 @@ const accions = {
     const fins = hores[0] || new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 16);
     opcions.sort((a, b) => (a.data ? 0 : 1) - (b.data ? 0 : 1) || (a.data || '').localeCompare(b.data || ''));
     E.enquestes.unshift({ id: uid(), titol: f.titol.trim(), lloc: hores.length ? (f.lloc.trim() || 'Local de la colla') : '', multi: f.multi, fins, tancada: false, de: E.jo, opcions });
-    notifica('Nova enquesta', `${f.titol.trim()} Vota a l'app.`);
+    notifica('Nova enquesta', `${f.titol.trim()} Vota a l'app.`, null, 'enquesta');
     ui.form = formBuit(); ui.formObert = false;
   },
   avis: () => {
     const text = ui.avis.trim();
     if (!text) return toast("Escriu l'avís primer"), true;
-    E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text });
-    ui.avis = '';
-    notifica('Avís dels caps de colla', text);
+    const per = ui.avisTots === false ? [...(ui.avisPer || [])] : null;
+    if (per && !per.length) return toast("Tria a qui va l'avís"), true;
+    E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text, ...(per ? { per } : {}) });
+    ui.avis = ''; ui.avisTots = true; ui.avisPer = [];
+    notifica(per ? 'Avís per a tu' : 'Avís dels caps de colla', text, per, 'avis');
   },
   pestanya: d => { ui.pestanya = d.p; return true; },
   'tria-acte': d => { ui.acte = d.a; return true; },
@@ -1076,11 +1111,18 @@ const accions = {
     return true;
   },
   'avisa-sota': () => {
-    const n = E.persones.filter(x => { const p = percentatge(x.id); return p !== null && p < MINIM; }).length;
-    toast(`S'enviaria un avís privat a ${n} persones`);
+    const per = E.persones.filter(x => { const p = percentatge(x.id); return p !== null && p < MINIM; }).map(x => x.id);
+    if (!per.length) return toast('Ningú no va per sota'), true;
+    const text = `Ara mateix vas per sota del ${MINIM} % d'assistència que cal per sortir per la festa major. Encara hi ets a temps: t'esperem als assajos!`;
+    E.avisos.push({ id: uid(), de: E.jo, data: new Date().toISOString(), text, per });
+    notifica('Avís per a tu', text, per, 'avis');
+  },
+  pagat: d => {
+    const q = E.quotes.find(x => x.id === d.q);
+    q.estat[E.jo] = 'pendent'; toast('Fet! Ho hem dit als caps de colla.');
+    avisaCaps('pagat', 'Pagament per confirmar', `${nom(E.jo)} diu que ha pagat “${q.titol}” (${euros(q.import)}).`);
     return true;
   },
-  pagat: d => { E.quotes.find(q => q.id === d.q).estat[E.jo] = 'pendent'; toast('Fet! Ho hem dit als caps de colla.'); return true; },
   desfes: d => { delete E.quotes.find(q => q.id === d.q).estat[E.jo]; return true; },
   confirma: d => { E.quotes.find(q => q.id === d.q).estat[d.p] = 'confirmat'; return true; },
   'anul-la': d => { delete E.quotes.find(q => q.id === d.q).estat[d.p]; return true; },
@@ -1090,7 +1132,7 @@ const accions = {
     if (!ui.quota.tots && !ui.quota.qui.length) return toast('Tria qui ha de pagar'), true;
     E.quotes.unshift({ id: uid(), titol, import: imp, qui: ui.quota.tots ? null : [...ui.quota.qui], estat: {} });
     ui.quota = quotaBuida();
-    notifica('Nou pagament', `${titol}: ${euros(imp)}`);
+    notifica('Nou pagament', `${titol}: ${euros(imp)}`, ui.quota.tots ? null : [...ui.quota.qui], 'pagament');
   },
   'obre-full': d => { ui.modeTaula = false; ui.font = d.f; ui.fullNom = null; ui.cel = null; ui.cerca = ''; ui.vista = 'full'; scrollTo({ top: 0 }); return false; },
   'tria-full': d => { ui.fullNom = d.f; ui.cel = null; return true; },
@@ -1203,6 +1245,7 @@ const accions = {
   mes: d => { const [a, m] = ui.mes.split('-').map(Number); const n = new Date(a, m - 1 + +d.d, 1); ui.mes = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; return true; },
   'nou-acte': () => { E.actes.push({ id: uid(), data: ui.dia + 'T20:00', lloc: 'Local de la colla', resposta: {}, llista: null }); toast('Assaig afegit'); return true; },
   tots: d => { Object.keys(ui.marques.v).forEach(k => ui.marques.v[k] = d.v === '1'); return true; },
+  'avis-persona': d => { const q = ui.avisPer || []; ui.avisPer = q.includes(d.p) ? q.filter(x => x !== d.p) : [...q, d.p]; return true; },
   'quota-persona': d => { const q = ui.quota.qui; ui.quota.qui = q.includes(d.p) ? q.filter(x => x !== d.p) : [...q, d.p]; return true; },
   'activa-notif': async () => {
     const r = await Notification.requestPermission();
@@ -1246,6 +1289,8 @@ document.addEventListener('input', e => {
   else if (t.dataset.esp) (ui.esp ||= {})[t.dataset.esp] = t.value;
   else if (t.hasAttribute('data-nou-membre')) ui.nouMembre = t.value;
   else if (t.dataset.funcio) { E.funcions[t.dataset.funcio] = t.checked; desa(); pinta(false); }
+  else if (t.dataset.pref) { E.prefs ||= {}; E.prefs[E.jo] = { ...(E.prefs[E.jo] || {}), [t.dataset.pref]: t.checked }; desa(); }
+  else if (t.dataset.aF === 'tots') { ui.avisTots = t.checked; pinta(false); }
   else if (t.dataset.qF === 'tots') { ui.quota.tots = t.checked; pinta(false); }
   else if (t.dataset.qF) ui.quota[t.dataset.qF] = t.value;
   else if (t.hasAttribute('data-cerca')) {

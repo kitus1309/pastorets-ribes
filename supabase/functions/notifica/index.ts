@@ -1,6 +1,11 @@
 // Notificacions de la colla (Web Push).
 // GET  → torna la clau pública VAPID (la crea la primera vegada; la privada no surt mai del servidor).
-// POST → {titol, text}: només un cap la pot cridar; s'envia a tots els mòbils subscrits menys el de qui l'envia.
+// POST {titol, text, tipus, per?}       → només un cap: a tota la colla o, si hi ha "per", només a aquestes persones.
+// POST {titol, text, tipus, aCaps: true} → qualsevol membre: només als caps (p. ex. "he pagat", vots, respostes).
+// POST {recordatori: true}               → el crida el cron cada 5 minuts: avisa una hora abans de cada assaig.
+//                                          No envia res que no toqui i cada assaig s'avisa una sola vegada.
+// Cada cap pot desactivar tipus de notificacions (registre "prefs" amb {tipus: false}). La resta les rep totes.
+// Es desplega amb --no-verify-jwt: per enviar, la funció comprova ella mateixa la sessió.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
@@ -33,37 +38,97 @@ async function clausVapid() {
   return nova;
 }
 
+type Persona = { cap: boolean; prefs: Record<string, boolean> };
+async function persones(): Promise<Map<string, Persona>> {
+  const { data } = await admin.from("registres").select("col, id, dades").in("col", ["persona", "prefs"]);
+  const m = new Map<string, Persona>();
+  (data || []).filter((r) => r.col === "persona").forEach((r) => m.set(r.id, { cap: !!r.dades?.cap, prefs: {} }));
+  (data || []).filter((r) => r.col === "prefs").forEach((r) => { const p = m.get(r.id); if (p) p.prefs = r.dades || {}; });
+  return m;
+}
+
+// Envia a les persones que passen el filtre. Els caps que han desactivat aquest tipus no el reben.
+async function envia(titol: string, text: string, tipus: string, filtre: (persona: string, p: Persona) => boolean) {
+  const claus = await clausVapid();
+  webpush.setVapidDetails("https://kitus1309.github.io/pastorets-ribes/", claus.publica, claus.privada);
+  const ps = await persones();
+  const { data: subs } = await admin.from("subscripcions").select("endpoint, dades, persona");
+  let enviades = 0;
+  await Promise.all((subs || []).filter((s) => {
+    const p = ps.get(s.persona);
+    if (!p || !filtre(s.persona, p)) return false;
+    return !(p.cap && p.prefs[tipus] === false);
+  }).map(async (s) => {
+    try {
+      await webpush.sendNotification(s.dades, JSON.stringify({ title: titol.slice(0, 80), body: String(text || "").slice(0, 240) }), { TTL: 60 * 60 * 24 });
+      enviades++;
+    } catch (e) {
+      const codi = (e as { statusCode?: number }).statusCode;
+      if (codi === 404 || codi === 410) await admin.from("subscripcions").delete().eq("endpoint", s.endpoint);
+    }
+  }));
+  return enviades;
+}
+
+// Les hores dels assajos són hora de Catalunya ("2026-12-07T20:00"). Es passen a UTC.
+function horaCatalunyaAUtc(s: string): number {
+  const [d, h] = s.split("T");
+  const [Y, M, D] = d.split("-").map(Number);
+  const [hh, mm] = (h || "00:00").split(":").map(Number);
+  const comSiFosUtc = Date.UTC(Y, M - 1, D, hh, mm);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(comSiFosUtc)).map((p) => [p.type, p.value]));
+  const vist = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+  return comSiFosUtc - (vist - comSiFosUtc);
+}
+
+async function recordatoris() {
+  const ara = Date.now();
+  const { data: actes } = await admin.from("registres").select("id, dades").eq("col", "acte");
+  let enviades = 0;
+  for (const a of actes || []) {
+    const data = a.dades?.data as string | undefined;
+    if (!data || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data)) continue;
+    const falta = horaCatalunyaAUtc(data) - ara;
+    if (falta <= 0 || falta > 60 * 60 * 1000) continue;
+    // Una sola vegada per assaig i hora (si es canvia l'hora, es torna a avisar).
+    const { error } = await admin.from("recordatoris").insert({ acte: a.id, data });
+    if (error) continue;
+    const { data: resp } = await admin.from("registres").select("persona, dades").eq("col", "resposta").like("id", `${a.id}|%`);
+    const noHiSeran = new Set((resp || []).filter((r) => r.dades?.v?.v === "no").map((r) => r.persona));
+    const lloc = a.dades?.lloc ? ` · ${a.dades.lloc}` : "";
+    enviades += await envia("Assaig d'aquí a una hora", `A les ${data.slice(11, 16)}${lloc}. Porta els pals!`, "recordatori", (persona) => !noHiSeran.has(persona));
+  }
+  return enviades;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const claus = await clausVapid();
-    if (req.method === "GET") return json({ publica: claus.publica });
+    if (req.method === "GET") return json({ publica: (await clausVapid()).publica });
+    const cos = await req.json().catch(() => ({}));
+    if (cos.recordatori) return json({ enviades: await recordatoris() });
 
-    // Qui l'envia ha de ser cap de colla.
+    // Qui l'envia ha de ser de la colla.
     const token = (req.headers.get("Authorization") || "").replace("Bearer ", "");
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return json({ error: "Sense sessió" }, 401);
     const { data: usuari } = await admin.from("usuaris").select("persona").eq("uid", u.user.id).maybeSingle();
     if (!usuari) return json({ error: "No ets de la colla" }, 403);
-    const { data: p } = await admin.from("registres").select("dades").eq("col", "persona").eq("id", usuari.persona).maybeSingle();
-    if (!p?.dades?.cap) return json({ error: "Només els caps" }, 403);
 
-    const { titol, text } = await req.json();
+    const { titol, text, per, aCaps } = cos;
+    const tipus = typeof cos.tipus === "string" ? cos.tipus : "avis";
     if (!titol || typeof titol !== "string") return json({ error: "Falta el títol" }, 400);
+    const jo = usuari.persona;
 
-    webpush.setVapidDetails("https://kitus1309.github.io/pastorets-ribes/", claus.publica, claus.privada);
-    const { data: subs } = await admin.from("subscripcions").select("endpoint, dades, persona");
-    let enviades = 0;
-    await Promise.all((subs || []).filter((s) => s.persona !== usuari.persona).map(async (s) => {
-      try {
-        await webpush.sendNotification(s.dades, JSON.stringify({ title: titol.slice(0, 80), body: String(text || "").slice(0, 240) }), { TTL: 60 * 60 * 24 });
-        enviades++;
-      } catch (e) {
-        const codi = (e as { statusCode?: number }).statusCode;
-        if (codi === 404 || codi === 410) await admin.from("subscripcions").delete().eq("endpoint", s.endpoint);
-      }
-    }));
-    return json({ enviades });
+    // Avisos per als caps: els pot enviar qualsevol membre.
+    if (aCaps) return json({ enviades: await envia(titol, text, tipus, (persona, p) => p.cap && persona !== jo) });
+
+    const { data: p } = await admin.from("registres").select("dades").eq("col", "persona").eq("id", jo).maybeSingle();
+    if (!p?.dades?.cap) return json({ error: "Només els caps" }, 403);
+    const destinataris = Array.isArray(per) && per.length ? new Set(per.map(String)) : null;
+    return json({ enviades: await envia(titol, text, tipus, (persona) => persona !== jo && (!destinataris || destinataris.has(persona))) });
   } catch (e) {
     return json({ error: String(e) }, 500);
   }

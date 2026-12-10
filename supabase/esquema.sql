@@ -160,3 +160,23 @@ create table if not exists public.vapid (
   privada text not null
 );
 alter table public.vapid enable row level security;
+
+-- Recordatori una hora abans de cada assaig: el cron crida la funció "notifica" cada 5 minuts.
+-- La taula evita avisar dues vegades del mateix assaig. Sense cap política: només hi arriba el servidor.
+create table if not exists public.recordatoris (
+  acte text not null,
+  data text not null,
+  enviat timestamptz not null default now(),
+  primary key (acte, data)
+);
+alter table public.recordatoris enable row level security;
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.unschedule('recordatori-assajos') where exists (select 1 from cron.job where jobname = 'recordatori-assajos');
+select cron.schedule('recordatori-assajos', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://hzktanyxbltbgbbyzrii.supabase.co/functions/v1/notifica',
+    headers := '{"Content-Type": "application/json"}'::jsonb,
+    body := '{"recordatori": true}'::jsonb
+  );
+$$);
