@@ -130,9 +130,9 @@ function desa() {
 // Ordre de la colla: els caps a dalt i, després, per ordre alfabètic.
 // L'admin té els mateixos permisos que un cap (també és cap), però a l'app surt amb una altra etiqueta.
 const ETIQUETA_ADMIN = 'Dev';
-// Només el dev es veu a si mateix com a dev; per als altres és un pastoret com qualsevol (sense etiqueta de cap).
+// El dev només el veuen com a dev ell mateix i els caps; per a la resta és un pastoret com qualsevol.
 const esDev = x => !!x?.admin;
-const capVisible = x => !!x?.cap && (!esDev(x) || x.id === E.jo);
+const capVisible = x => !!x?.cap && (!esDev(x) || x.id === E.jo || (!!jo()?.cap && !esDev(jo())));
 const rol = x => !capVisible(x) ? '' : esDev(x) ? ETIQUETA_ADMIN : 'Cap';
 const ordreColla = (a, b) => (capVisible(b) ? 1 : 0) - (capVisible(a) ? 1 : 0) || a.nom.localeCompare(b.nom, 'ca', { sensitivity: 'base' });
 const totes = () => [...E.persones, ...(E.altres || [])];
@@ -1252,7 +1252,7 @@ function seccioColla() {
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
       : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
-        ${cap && esDev(x) && x.id === E.jo ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !esDev(x) ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
+        ${cap && esDev(x) ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !esDev(x) ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
 ` : ''}${cap ? `<button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
           <button class="treu" data-act="elimina" data-t="persona" data-id="${x.id}" aria-label="Treu ${esc(x.nom)} de la colla">${ic('paperera')}</button>`
         : rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</span></div>`).join('')}
