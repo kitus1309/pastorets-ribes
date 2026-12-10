@@ -132,11 +132,14 @@ function desa() {
 const ETIQUETA_ADMIN = 'Dev';
 // El dev només el veuen com a dev ell mateix i els caps; per a la resta és un pastoret com qualsevol.
 const esDev = x => !!x?.admin;
-const capVisible = x => !!x?.cap && (!esDev(x) || x.id === E.jo || (!!jo()?.cap && !esDev(jo())));
+const capVisible = x => x?.id === E.jo ? !!jo()?.cap : !!x?.cap && (!esDev(x) || (!!jo()?.cap && !esDev(jo())));
 const rol = x => !capVisible(x) ? '' : esDev(x) ? ETIQUETA_ADMIN : 'Cap';
 const ordreColla = (a, b) => (capVisible(b) ? 1 : 0) - (capVisible(a) ? 1 : 0) || a.nom.localeCompare(b.nom, 'ca', { sensitivity: 'base' });
 const totes = () => [...E.persones, ...(E.altres || [])];
-const jo = () => totes().find(p => p.id === E.jo);
+// En mode pastoret, el dev veu i fa servir l'app com un pastoret qualsevol (sense permisos de cap).
+const modePastoret = () => (E.prefs?.[E.jo] || {}).modePastoret === true;
+const joReal = () => totes().find(p => p.id === E.jo);
+const jo = () => { const x = joReal(); return x && esDev(x) && modePastoret() ? { ...x, cap: false } : x; };
 const persona = id => totes().find(p => p.id === id);
 const esDeLaTemporada = (p, t) => !Array.isArray(p.temporades) || !t || p.temporades.includes(t);
 function repartirColla() {
@@ -1312,6 +1315,10 @@ function vistaMes() {
   const sense = E.persones.filter(x => E.pals[x.id] === undefined).length;
   const perm = 'Notification' in window ? Notification.permission : 'cap';
   return `<div class="salutacio"><h1>Més</h1><p>Fulls, colla, pals i configuració.</p></div>
+    ${esDev(joReal()) ? `<section class="carta">
+      <label class="interruptor"><span class="fila" style="gap:10px">${ic('llapis')} Mode ${ETIQUETA_ADMIN.toLowerCase()}</span><input type="checkbox" data-mode-dev ${modePastoret() ? '' : 'checked'}></label>
+      <p class="minuscul" style="margin:6px 0 0">${modePastoret() ? 'Ara fas servir l\'app com un pastoret més: sense permisos de cap ni avisos de caps.' : 'Tens tots els permisos dels caps. Desactiva-ho per fer servir l\'app com un pastoret més.'}</p>
+    </section>` : ''}
     <div class="seccio"><h2>Fulls de la colla</h2><span class="xip verd">${ic('directe')} En directe</span></div>
     <div class="files">${FONTS.map(f => `<button class="fila-l" data-act="obre-full" data-f="${f.id}"><span class="icona-q">${ic(f.icona)}</span>
       <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${esc(f.sub)} · ${p.cap ? 'pots editar' : 'només lectura'}</span></span>${ic('chev', 'chev')}</button>`).join('')}</div>
@@ -1785,6 +1792,11 @@ document.addEventListener('input', e => {
   else if (t.id === 'motiu') ui.motiuTemp = t.value;
   else if (t.id === 'just-fins') ui.justFins = t.value;
   else if (t.dataset.funcio) { E.funcions[t.dataset.funcio] = t.checked; desa(); pinta(false); }
+  else if (t.hasAttribute('data-mode-dev')) {
+    E.prefs ||= {}; E.prefs[E.jo] = { ...(E.prefs[E.jo] || {}), modePastoret: !t.checked };
+    ui.marques = null; desa(); pinta();
+    toast(t.checked ? `Mode ${ETIQUETA_ADMIN.toLowerCase()} activat` : 'Mode pastoret: ara veus l’app com la resta de la colla');
+  }
   else if (t.dataset.pref) { E.prefs ||= {}; E.prefs[E.jo] = { ...(E.prefs[E.jo] || {}), [t.dataset.pref]: t.checked }; desa(); }
   else if (t.dataset.aF === 'tots') { ui.avisTots = t.checked; pinta(false); }
   else if (t.dataset.qF === 'tots') { ui.quota.tots = t.checked; pinta(false); }

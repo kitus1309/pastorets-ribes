@@ -131,7 +131,7 @@ Deno.serve(async (req) => {
     const jo = usuari.persona;
 
     // Avisos per als caps: els pot enviar qualsevol membre.
-    if (aCaps) return json({ enviades: await envia(titol, text, tipus, (persona, p) => p.cap && persona !== jo) });
+    if (aCaps) return json({ enviades: await envia(titol, text, tipus, (persona, p) => p.cap && !p.prefs.modePastoret && persona !== jo) });
 
     const { data: p } = await admin.from("registres").select("dades").eq("col", "persona").eq("id", jo).maybeSingle();
     if (!p?.dades?.cap) return json({ error: "Només els caps" }, 403);
