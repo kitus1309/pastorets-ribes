@@ -125,8 +125,17 @@ function desa() {
 }
 
 // ---------- Ajudes ----------
-const jo = () => E.persones.find(p => p.id === E.jo);
-const persona = id => E.persones.find(p => p.id === id);
+// Cada temporada té la seva colla: a E.persones hi ha qui surt a la pestanya de la temporada actual;
+// la resta (d'altres temporades) és a E.altres, perquè els noms de l'historial es continuïn veient.
+const totes = () => [...E.persones, ...(E.altres || [])];
+const jo = () => totes().find(p => p.id === E.jo);
+const persona = id => totes().find(p => p.id === id);
+const esDeLaTemporada = (p, t) => !Array.isArray(p.temporades) || !t || p.temporades.includes(t);
+function repartirColla() {
+  const t = temporadaActual(), tot = totes();
+  E.persones = tot.filter(p => esDeLaTemporada(p, t));
+  E.altres = tot.filter(p => !esDeLaTemporada(p, t));
+}
 const nom = id => persona(id)?.nom ?? '?';
 const avui0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const passats = () => E.actes.filter(a => a.llista && (!a.temporada || a.temporada === temporadaActual())).sort((a, b) => a.data.localeCompare(b.data));
@@ -387,12 +396,26 @@ function formulariEnquesta() {
   </section>`;
 }
 
+// Els caps poden fixar un assaig directament, sense enquesta.
+function formulariAssaig() {
+  const f = ui.nouAssaig;
+  if (!f) return `<button class="boto ample sec" data-act="obre-assaig" style="margin-bottom:12px">${ic('mes1')} Nou assaig</button>`;
+  return `<section class="carta">
+    <h3 style="margin-bottom:14px">Nou assaig</h3>
+    <label class="camp"><span>Dia i hora</span><input class="entrada" type="datetime-local" data-na="data" value="${esc(f.data)}"></label>
+    <label class="camp"><span>Lloc</span><input class="entrada" type="text" data-na="lloc" value="${esc(f.lloc)}"></label>
+    <label class="interruptor">Avisa tota la colla<input type="checkbox" data-na="avisa" ${f.avisa ? 'checked' : ''}></label>
+    <div class="fila"><button class="boto fantasma" data-act="tanca-assaig">Cancel·la</button><button class="boto" style="flex:1" data-act="crea-assaig">${ic('ok')} Fixa l'assaig</button></div>
+  </section>`;
+}
+
 function vistaAssajos() {
   const p = jo();
   const obertes = E.enquestes.filter(v => !v.tancada);
   const tancades = E.enquestes.filter(v => v.tancada).slice(-2).reverse();
   return `
     <div class="salutacio"><h1>Assajos i enquestes</h1><p>Vota quan et va bé i mira què s'ha decidit.</p></div>
+    ${p.cap ? formulariAssaig() : ''}
     ${propers().length ? `<div class="seccio"><h2>Assajos fixats</h2></div>
       <div class="files">${propers().map(a => `<button class="fila-l" data-act="vista" data-v="inici">
         <span class="icona-q verd">${ic('assajos')}</span><span class="cos"><strong>${esc(diaHora(a.data))}</strong><span class="minuscul">${esc(a.lloc)} · ${falten(a.data)}${fun('pals') ? ` · ${Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0) === 1 ? '1 pal' : `${Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0)} pals`}` : ''}</span></span>
@@ -1424,7 +1447,7 @@ const accions = {
     return true;
   },
   temporada: d => {
-    E.temporada = d.t; ui.marques = null;
+    E.temporada = d.t; ui.marques = null; repartirColla();
     toast(`Temporada actual: ${d.t}`); sincronitzaFull(2500);
     return true;
   },
@@ -1440,7 +1463,7 @@ const accions = {
       if (!pl) return toast('No trobo la plantilla al full'), true;
       await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${FONTS[0].doc}:batchUpdate`, { method: 'POST',
         body: JSON.stringify({ requests: [{ duplicateSheet: { sourceSheetId: pl.sheetId, insertSheetIndex: 0, newSheetName: n } }] }) });
-      FONTS[0].fulls.unshift(n); E.temporada = n; ui.novaTemp = ''; ui.marques = null;
+      FONTS[0].fulls.unshift(n); E.temporada = n; ui.novaTemp = ''; ui.marques = null; repartirColla();
       toast(`Temporada “${n}” creada al full`); sincronitzaFull(2500);
     } catch (e) { toast(e.status === 403 ? 'El teu compte no pot editar el full' : "No s'ha pogut crear la temporada"); }
     return true;
@@ -1476,6 +1499,20 @@ const accions = {
   'tanca-form': () => { ui.formObert = false; ui.form = formBuit(); return true; },
   'afegeix-opcio': d => { ui.form.opcions.push({ t: d.t, v: '' }); return true; },
   'treu-opcio': d => { ui.form.opcions.splice(+d.i, 1); return true; },
+  'obre-assaig': () => { ui.nouAssaig = { data: '', lloc: 'Local de la colla', avisa: true }; return true; },
+  'tanca-assaig': () => { ui.nouAssaig = null; return true; },
+  'crea-assaig': () => {
+    const f = ui.nouAssaig;
+    if (!f.data) return toast("Tria el dia i l'hora"), true;
+    if (new Date(f.data) < new Date()) return toast("Aquest dia ja ha passat. Els assajos passats s'afegeixen des d'Assistència."), true;
+    if (E.actes.some(a => a.data.slice(0, 10) === f.data.slice(0, 10))) return toast('Aquest dia ja hi ha un assaig'), true;
+    const acte = { id: uid(), data: f.data, lloc: f.lloc.trim() || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
+    E.actes.push(acte);
+    if (f.avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
+    ui.nouAssaig = null;
+    toast(f.avisa ? 'Assaig fixat i colla avisada' : 'Assaig fixat');
+    return true;
+  },
   'crea-enquesta': () => {
     const f = ui.form;
     const opcions = f.opcions.filter(o => o.v.trim()).map(o => o.t === 'hora' ? { id: uid(), data: o.v, vots: [] } : { id: uid(), text: o.v.trim(), vots: [] });
@@ -1559,7 +1596,11 @@ const accions = {
     if (d.t === 'acte') { E.actes = E.actes.filter(x => x.id !== d.id); ui.marques = null; }
     if (d.t === 'persona') {
       if (E.persones.length === 1) return toast('La colla no es pot quedar buida'), true;
-      E.persones = E.persones.filter(x => x.id !== d.id);
+      // Surt de la colla d'aquesta temporada; si és d'altres temporades, es queda a l'historial.
+      const x = persona(d.id), t = temporadaActual();
+      const altres = Array.isArray(x?.temporades) ? x.temporades.filter(y => y !== t) : [];
+      E.persones = E.persones.filter(y => y.id !== d.id);
+      if (altres.length) { x.temporades = altres; (E.altres ||= []).push(x); }
       if (!E.persones.some(x => x.cap)) E.persones[0].cap = true;
       if (E.jo === d.id) E.jo = (E.persones.find(x => x.cap) || E.persones[0]).id;
       ui.marques = null;
@@ -1593,8 +1634,15 @@ const accions = {
     if (!n) return toast('Escriu el nom'), true;
     if (E.persones.some(x => netNom(x.nom) === netNom(n))) return toast(`Ja hi ha algú que es diu ${n}`), true;
     if (!(await colla('afegeix', null, n))) return true;
+    // Si ja havia estat a la colla en una altra temporada, torna amb el seu historial (i el seu codi).
+    const vell = (E.altres || []).find(x => netNom(x.nom) === netNom(n));
+    if (vell) {
+      vell.temporades = [...new Set([...(vell.temporades || []), temporadaActual()])];
+      E.altres = E.altres.filter(x => x !== vell); E.persones.push(vell); ui.nouMembre = ''; ui.marques = null;
+      return toast(`${vell.nom} torna a ser de la colla`), true;
+    }
     const id = uid();
-    E.persones.push({ id, nom: n, cap: false }); ui.nouMembre = ''; ui.marques = null;
+    E.persones.push({ id, nom: n, cap: false, temporades: [temporadaActual()] }); ui.nouMembre = ''; ui.marques = null;
     toast(`${n} ja és de la colla`);
     if (nuvolActiu()) NUVOL.enviant.then(() => setTimeout(() => accions.convida({ p: id }), 300));
     return true;
@@ -1640,7 +1688,7 @@ const accions = {
     const k = `${ui.font}|${ui.fullNom}`;
     const L = llegeixEspera(fullEditat(k, dadesFull[k]));
     [L.cn, L.ct, L.cd].filter(c => c >= 0).forEach(c => posaCel(k, +d.r, c, ''));
-    if (!E.persones.some(x => x.nom === d.n)) E.persones.push({ id: uid(), nom: d.n, cap: false });
+    if (!E.persones.some(x => x.nom === d.n)) E.persones.push({ id: uid(), nom: d.n, cap: false, temporades: [temporadaActual()] });
     toast(`${d.n} ja és de la colla i surt de la llista d'espera`);
     return true;
   },
@@ -1701,7 +1749,8 @@ document.addEventListener('click', async e => {
 // Els camps de text es guarden a mesura que s'escriu, perquè no es perdin en repintar.
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.f === 'avis') ui.avis = t.value;
+  if (t.dataset.na) ui.nouAssaig[t.dataset.na] = t.type === 'checkbox' ? t.checked : t.value;
+  else if (t.dataset.f === 'avis') ui.avis = t.value;
   else if (t.dataset.f === 'multi') ui.form.multi = t.checked;
   else if (t.dataset.f) ui.form[t.dataset.f] = t.value;
   else if (t.dataset.oi !== undefined) ui.form.opcions[+t.dataset.oi].v = t.value;

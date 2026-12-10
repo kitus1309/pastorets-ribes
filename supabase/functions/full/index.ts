@@ -86,6 +86,19 @@ async function llegeixFull(doc: string, gid: string): Promise<string[][]> {
 // La columna dels noms és la que diu “PASTORETS” a la capçalera (a la plantilla nova és la B).
 const colNoms = (cap: string[]) => Math.max(0, cap.findIndex((h) => /^PASTORETS$/i.test(h.trim())));
 
+// Els noms d'una pestanya: de la fila 2 avall a la columna dels noms, fins a la taula de percentatges.
+function filesNoms(f: string[][]) {
+  const cn = colNoms(f[0] || []);
+  const noms: { fila: number; nom: string }[] = [];
+  for (let i = 1; i < f.length; i++) {
+    const n = (f[i][cn] || "").trim();
+    if (!n || /^(ASSIST|PERCENT|PASTORETS)/i.test(n)) break;
+    noms.push({ fila: i, nom: n });
+  }
+  return noms;
+}
+const nomsDe = (f: string[][]) => filesNoms(f).map((n) => n.nom);
+
 async function sincronitza() {
   const cfg = await configuracio();
   if (!cfg.doc) return { error: "Sense full configurat" };
@@ -112,12 +125,7 @@ async function sincronitza() {
   const f = await llegeixFull(cfg.doc, gid);
   const cap = f[0] || [];
   const cn = colNoms(cap);
-  const noms: { fila: number; nom: string }[] = [];
-  for (let i = 1; i < f.length; i++) {
-    const n = (f[i][cn] || "").trim();
-    if (!n || /^(ASSIST|PERCENT|PASTORETS)/i.test(n)) break;
-    noms.push({ fila: i, nom: n });
-  }
+  const noms = filesNoms(f);
   const { data: regs } = await admin.from("registres").select("col, id, dades").in("col", ["persona", "acte", "llista"]);
   const persones = (regs || []).filter((r) => r.col === "persona");
   const perNom = new Map(persones.map((p) => [net(p.dades?.nom || ""), p.id]));
@@ -126,13 +134,31 @@ async function sincronitza() {
   const canvis: { col: string; id: string; persona?: string | null; dades: unknown }[] = [];
   const esborra: string[] = [];
 
-  // Persones noves del full → noves a l'app.
+  // Cada temporada té la seva colla: qui surt a cada pestanya. Es llegeixen totes les temporades.
+  const deTemporada = new Map<string, string[]>();
+  for (const t of temporades.length ? temporades : [full]) {
+    let nomsT: string[];
+    if (t === full) nomsT = noms.map((n) => n.nom);
+    else {
+      const g = pest.find((p) => p.nom === t)?.gid;
+      if (!g) continue;
+      try { nomsT = nomsDe(await llegeixFull(cfg.doc, g)); } catch { continue; }
+    }
+    for (const n of nomsT) deTemporada.set(net(n), [...(deTemporada.get(net(n)) || []), t]);
+  }
+
+  // Persones noves del full de la temporada actual → noves a l'app.
   for (const n of noms) {
     if (!perNom.has(net(n.nom))) {
       const id = uid();
       perNom.set(net(n.nom), id);
-      canvis.push({ col: "persona", id, dades: { nom: n.nom, cap: false } });
+      canvis.push({ col: "persona", id, dades: { nom: n.nom, cap: false, temporades: deTemporada.get(net(n.nom)) || [full] } });
     }
+  }
+  // I les que ja hi eren: a quines temporades surten (qui no surt a cap pestanya es queda com estava).
+  for (const p of persones) {
+    const ts = deTemporada.get(net(p.dades?.nom || ""));
+    if (ts && JSON.stringify(ts) !== JSON.stringify(p.dades?.temporades)) canvis.push({ col: "persona", id: p.id, dades: { ...p.dades, temporades: ts } });
   }
 
   cap.forEach((h, j) => {

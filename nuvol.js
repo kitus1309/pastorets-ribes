@@ -18,7 +18,7 @@ const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
 function esclata(E) {
   const r = new Map();
   const posa = (col, id, dades, persona = null) => r.set(clau(col, id), { col, id, persona, dades });
-  E.persones.forEach(p => { const { id, ...d } = p; posa('persona', id, d); });
+  [...E.persones, ...(E.altres || [])].forEach(p => { const { id, ...d } = p; posa('persona', id, d); });
   E.actes.forEach(a => {
     const { id, resposta, llista, llistaText, ...d } = a;
     posa('acte', id, { ...d, teLlista: !!llista });
@@ -82,6 +82,10 @@ function ajunta(regs, local) {
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
     temporada: cfg('temporada')?.full,
+    ...(() => { // la colla de la temporada actual i, a part, la de les altres temporades
+      const t = cfg('temporada')?.full || FONTS[0]?.fulls?.[0];
+      return { persones: persones.filter(p => esDeLaTemporada(p, t)), altres: persones.filter(p => !esDeLaTemporada(p, t)) };
+    })(),
   };
 }
 
@@ -126,7 +130,7 @@ function obreCopia() {
     NUVOL.persona = c.persona;
     NUVOL.base = new Map(c.regs.map(r => [clau(r.col, r.id), r]));
     E = ajunta(NUVOL.base, llegeixLocal());
-    if (!E.persones.some(p => p.id === NUVOL.persona)) return false;
+    if (!totes().some(p => p.id === NUVOL.persona)) return false;
     pinta();
     return true;
   } catch { return false; }
@@ -190,7 +194,7 @@ async function entraAmbCodi(codi) {
 async function comença() {
   document.body.classList.remove('sense-sessio');
   await baixa();
-  if (!E.persones.some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
+  if (!totes().some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
   escolta();
   if (!NUVOL.deCopia) toast(`Hola, ${jo().nom}!`);
   // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
