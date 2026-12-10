@@ -401,15 +401,23 @@ function cartaEnquesta(v) {
       <span class="minuscul">${ic('persones')} Han votat ${total} de ${E.persones.length}</span>
       ${p.cap ? `<span class="fila" style="gap:4px">${!v.tancada ? `<button class="boto petit fantasma" data-act="tanca" data-v="${v.id}">Tanca</button>` : ''}${botoElimina('enquesta', v.id)}</span>` : ''}
     </div>
+    ${total ? `<details class="historial" style="margin-top:10px" data-qdet="qv${v.id}" ${ui.qObertes.has('qv' + v.id) ? 'open' : ''}>
+      <summary><span>Qui ha votat què</span>${ic('avall')}</summary>
+      ${v.opcions.map(o => `<div class="vots-opcio"><strong>${esc(etiquetaOpcio(o))}</strong> <span class="minuscul">(${o.vots.length})</span>
+        <div class="minuscul">${o.vots.length ? o.vots.map(id => esc(nom(id))).sort((a, b) => a.localeCompare(b, 'ca')).join(', ') : 'Ningú'}</div></div>`).join('')}
+    </details>` : ''}
     ${p.cap && !v.tancada ? (() => {
       // Els caps veuen qui de la colla d'aquesta temporada encara no ha votat, i els poden avisar.
       const han = new Set(v.opcions.flatMap(o => o.vots));
       const falten = [...E.persones].sort(ordreColla).filter(x => !han.has(x.id));
       if (!falten.length) return `<p class="minuscul" style="margin:8px 0 0">${ic('ok')} Ja ha votat tothom.</p>`;
+      // Tots marcats de per defecte; tocant un nom es desmarca (per avisar-ne només alguns).
+      const fora = ui.noAvisar?.[v.id] || new Set(), triats = falten.filter(x => !fora.has(x.id)).length;
       return `<details class="historial" style="margin-top:10px" data-qdet="nv${v.id}" ${ui.qObertes.has('nv' + v.id) ? 'open' : ''}>
         <summary><span>Falten per votar (${falten.length})</span>${ic('avall')}</summary>
-        <div class="xips-tria" style="margin:8px 0 10px">${falten.map(x => `<span class="xip-tria">${av(x.id, 'p')}${esc(x.nom)}</span>`).join('')}</div>
-        <button class="boto petit sec" data-act="avisa-enquesta" data-v="${v.id}">${ic('envia')} Avisa'ls</button>
+        <p class="minuscul" style="margin:8px 0 0">Toca un nom per treure'l o tornar-lo a posar a l'avís.</p>
+        <div class="xips-tria" style="margin:8px 0 10px">${falten.map(x => `<button class="xip-tria ${fora.has(x.id) ? '' : 'on'}" data-act="tria-avis-vot" data-v="${v.id}" data-p="${x.id}" aria-pressed="${!fora.has(x.id)}">${av(x.id, 'p')}${esc(x.nom)}</button>`).join('')}</div>
+        <button class="boto petit sec" data-act="avisa-enquesta" data-v="${v.id}" ${triats ? '' : 'disabled'}>${ic('envia')} ${triats === falten.length ? `Avisa'ls a tots (${triats})` : triats === 1 ? `Avisa ${esc(falten.find(x => !fora.has(x.id)).nom)}` : `Avisa'ls (${triats})`}</button>
       </details>`;
     })() : ''}
     ${guanyadora ? `<p class="resultat"><strong>Resultat:</strong> ${esc(etiquetaOpcio(guanyadora))}</p>` : ''}
@@ -1731,11 +1739,17 @@ const accions = {
     toast('Falta treta'); return true;
   },
   'pals-de': d => { const v = E.pals[d.p]; E.pals[d.p] = Math.max(0, Math.min(MAX_PALS, (v ?? 0) + (v === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
+  'tria-avis-vot': d => {
+    const m = ((ui.noAvisar ||= {})[d.v] ||= new Set());
+    m.has(d.p) ? m.delete(d.p) : m.add(d.p);
+    return true;
+  },
   'avisa-enquesta': d => {
     const v = E.enquestes.find(x => x.id === d.v);
     const han = new Set(v.opcions.flatMap(o => o.vots));
-    const falten = E.persones.filter(x => !han.has(x.id)).map(x => x.id);
-    if (!falten.length) return toast('Ja ha votat tothom'), true;
+    const fora = ui.noAvisar?.[v.id] || new Set();
+    const falten = E.persones.filter(x => !han.has(x.id) && !fora.has(x.id)).map(x => x.id);
+    if (!falten.length) return toast('No hi ha ningú marcat per avisar'), true;
     notifica('Falta el teu vot', `“${v.titol}”: vota abans del ${diaHora(v.fins).toLowerCase()}.`, falten, 'enquesta');
     toast(`Avís enviat a ${falten.length} ${falten.length === 1 ? 'persona' : 'persones'}`);
     return true;

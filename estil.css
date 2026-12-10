@@ -473,3 +473,7 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .nova-falta { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,.08); }
 .nova-falta .xips-tria { margin-bottom: 8px; }
 .text-vermell { color: var(--vermell); }
+
+/* Qui ha votat què */
+.vots-opcio { padding: 8px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.vots-opcio:last-child { border-bottom: 0; }
