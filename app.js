@@ -1064,6 +1064,8 @@ function resumDispositius() {
   return `<p class="minuscul" style="margin:-4px 2px 10px">📱 ${app} ${t(app)} l'app instal·lada · 🔔 ${avisos} ${t(avisos)} els avisos activats${fora ? ` · ${fora} encara no ${fora === 1 ? 'ha entrat' : 'han entrat'}` : ''}</p>`;
 }
 
+const palsDe = pid => { const n = E.pals[pid]; return n === undefined ? 'Pals: no ho ha dit' : n === 0 ? 'Cap pal' : n === 1 ? '1 pal' : `${n} pals`; };
+
 function seccioColla() {
   const cap = jo().cap;
   if (cap) carregaDispositius();
@@ -1076,7 +1078,7 @@ function seccioColla() {
       : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num ? `<span class="minuscul">Núm. ${x.num}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
+      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num || (cap && fun('pals')) ? `<span class="minuscul">${[x.num ? `Núm. ${x.num}` : '', cap && fun('pals') ? palsDe(x.id) : ''].filter(Boolean).join(' · ')}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
           <button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
