@@ -1685,7 +1685,7 @@ const accions = {
   'tanca-form': () => { ui.formObert = false; ui.form = formBuit(); return true; },
   'afegeix-opcio': d => { ui.form.opcions.push({ t: d.t, v: '' }); return true; },
   'treu-opcio': d => { ui.form.opcions.splice(+d.i, 1); return true; },
-  fitxa: d => { if (!jo().cap) return false; ui.fitxaDe = ui.vista === 'fitxa' ? ui.fitxaDe : ui.vista; ui.fitxa = d.p; ui.vista = 'fitxa'; ui.confirma = null; ui.editaPersona = null; ui.novaFalta = null; scrollTo({ top: 0 }); return true; },
+  fitxa: d => { if (!jo().cap) return false; if (ui.vista !== 'fitxa') ui.fitxaY = scrollY; ui.fitxaDe = ui.vista === 'fitxa' ? ui.fitxaDe : ui.vista; ui.fitxa = d.p; ui.vista = 'fitxa'; ui.confirma = null; ui.editaPersona = null; ui.novaFalta = null; scrollTo({ top: 0 }); return true; },
   'tanca-fitxa': () => { ui.vista = ui.fitxaDe || 'mes'; ui.fitxa = null; ui.editaPersona = null; scrollTo({ top: 0 }); return true; },
   'falta-posa': d => {
     const pr = faltesProposades().find(f => f.clau === d.k);
@@ -1976,7 +1976,10 @@ document.addEventListener('click', async e => {
   const quiet = await fn(b.dataset);
   desa();
   pinta(!quiet);
-  if (quiet || b.dataset.act !== 'vista') scrollTo({ top: y });
+  // La fitxa s'obre per dalt; en tancar-la, es torna on s'era.
+  if (b.dataset.act === 'fitxa') scrollTo({ top: 0 });
+  else if (b.dataset.act === 'tanca-fitxa') scrollTo({ top: ui.fitxaY || 0 });
+  else if (quiet || b.dataset.act !== 'vista') scrollTo({ top: y });
 });
 
 // Els camps de text es guarden a mesura que s'escriu, perquè no es perdin en repintar.
