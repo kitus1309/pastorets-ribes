@@ -130,8 +130,11 @@ function desa() {
 // Ordre de la colla: els caps a dalt i, després, per ordre alfabètic.
 // L'admin té els mateixos permisos que un cap (també és cap), però a l'app surt amb una altra etiqueta.
 const ETIQUETA_ADMIN = 'Dev';
-const rol = x => x.admin ? ETIQUETA_ADMIN : x.cap ? 'Cap' : '';
-const ordreColla = (a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0) || a.nom.localeCompare(b.nom, 'ca', { sensitivity: 'base' });
+// Només el dev es veu a si mateix com a dev; per als altres és un pastoret com qualsevol (sense etiqueta de cap).
+const esDev = x => !!x?.admin;
+const capVisible = x => !!x?.cap && (!esDev(x) || x.id === E.jo);
+const rol = x => !capVisible(x) ? '' : esDev(x) ? ETIQUETA_ADMIN : 'Cap';
+const ordreColla = (a, b) => (capVisible(b) ? 1 : 0) - (capVisible(a) ? 1 : 0) || a.nom.localeCompare(b.nom, 'ca', { sensitivity: 'base' });
 const totes = () => [...E.persones, ...(E.altres || [])];
 const jo = () => totes().find(p => p.id === E.jo);
 const persona = id => totes().find(p => p.id === id);
@@ -538,7 +541,7 @@ function rankingColla() {
       ${sota ? `<button class="boto petit" data-act="avisa-sota">Avisa'ls</button>` : ''}</section>
     <div class="cerca">${ic('cerca')}<input type="search" placeholder="Busca algú…" data-cerca aria-label="Busca algú"></div>
     <div class="files">${r.map(x => `<div class="fila-l" data-nom="${esc(x.nom.toLowerCase())}">${av(x.id)}
-      <span class="cos"><strong>${esc(x.nom)} ${x.cap ? `<span class="xip or">${rol(x)}</span>` : ''}</strong>${barraP(x.pct)}</span>
+      <span class="cos"><strong>${esc(x.nom)} ${rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</strong>${barraP(x.pct)}</span>
       <span class="pct ${x.pct !== null && x.pct < MINIM ? 'baix' : ''}">${x.pct ?? '–'} %</span></div>`).join('')}</div>`;
 }
 
@@ -1249,10 +1252,10 @@ function seccioColla() {
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
       : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
-        ${cap && x.admin ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !x.admin ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
+        ${cap && esDev(x) && x.id === E.jo ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !esDev(x) ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
 ` : ''}${cap ? `<button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
           <button class="treu" data-act="elimina" data-t="persona" data-id="${x.id}" aria-label="Treu ${esc(x.nom)} de la colla">${ic('paperera')}</button>`
-        : x.cap ? `<span class="xip or">${rol(x)}</span>` : ''}</span></div>`).join('')}
+        : rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</span></div>`).join('')}
       ${cap ? `<div class="fila-l"><span class="icona-q">${ic('mes1')}</span><input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-nou-membre value="${esc(ui.nouMembre || '')}" placeholder="Nom de la persona nova" aria-label="Nom de la persona nova">
         <button class="boto petit" data-act="persona-afegeix">Afegeix</button></div>` : ''}
     </div>`;
@@ -1600,7 +1603,6 @@ const accions = {
     const clau = `${d.t}:${d.id}`;
     if (ui.confirma !== clau) { ui.confirma = clau; return true; }
     ui.confirma = null;
-    if (d.t === 'persona' && persona(d.id)?.admin) return toast(`${persona(d.id).nom} és ${ETIQUETA_ADMIN.toLowerCase()} i no es pot treure de la colla`), true;
     if (d.t === 'persona' && E.persones.length > 1 && !(await colla('treu', persona(d.id)?.nom))) return true;
     if (d.t === 'avis') E.avisos = E.avisos.filter(x => x.id !== d.id);
     if (d.t === 'enquesta') E.enquestes = E.enquestes.filter(x => x.id !== d.id);
@@ -1623,8 +1625,8 @@ const accions = {
   'no-eliminis': () => true,
   'persona-cap': d => {
     const x = persona(d.p);
-    if (x.admin) return toast(`${x.nom} és ${ETIQUETA_ADMIN.toLowerCase()} i no se li pot treure`), true;
-    if (x.cap && E.persones.filter(y => y.cap).length === 1) return toast('Hi ha d’haver almenys un cap de colla'), true;
+    if (esDev(x)) return true;
+    if (x.cap && E.persones.filter(y => y.cap && !esDev(y)).length === 1) return toast('Hi ha d’haver almenys un cap de colla'), true;
     x.cap = !x.cap;
     toast(x.cap ? `${x.nom} ara és cap de colla` : `${x.nom} ja no és cap de colla`);
     return true;
