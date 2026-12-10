@@ -488,6 +488,12 @@ function passaLlista() {
   if (!a) {
     detall = ui.dia ? `<section class="carta" style="text-align:center">
       <p class="sub" style="margin:0 0 12px">${esc(dia(ui.dia + 'T12:00'))}: no hi ha cap assaig.</p>
+      ${(() => { const c = (ui.calAssaig ||= { hora: '20:00', lloc: 'Local de la colla', avisa: true }), futur = ui.dia >= new Date().toISOString().slice(0, 10);
+        return `<div style="text-align:left">
+        <div class="fila" style="gap:10px;margin-bottom:10px">
+          <label class="camp" style="flex:0 0 120px;margin:0"><span>Hora</span><input class="entrada" type="time" data-ca="hora" value="${esc(c.hora)}"></label>
+          <label class="camp" style="flex:1;min-width:0;margin:0"><span>Lloc</span><input class="entrada" type="text" data-ca="lloc" value="${esc(c.lloc)}"></label></div>
+        ${futur ? `<label class="interruptor">Avisa tota la colla<input type="checkbox" data-ca="avisa" ${c.avisa ? 'checked' : ''}></label>` : ''}</div>`; })()}
       <button class="boto sec" data-act="nou-acte">${ic('mes1')} Afegeix un assaig aquest dia</button></section>` : '';
   } else {
     ui.acte = a.id;
@@ -1710,7 +1716,16 @@ const accions = {
   pals: d => { E.pals[E.jo] = Math.max(0, Math.min(MAX_PALS, (E.pals[E.jo] ?? 0) + (E.pals[E.jo] === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
   'tria-dia': d => { ui.dia = d.d; ui.cerca = ''; return true; },
   mes: d => { const [a, m] = ui.mes.split('-').map(Number); const n = new Date(a, m - 1 + +d.d, 1); ui.mes = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; return true; },
-  'nou-acte': () => { E.actes.push({ id: uid(), data: ui.dia + 'T20:00', lloc: 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null }); toast('Assaig afegit'); return true; },
+  'nou-acte': () => {
+    const c = ui.calAssaig || { hora: '20:00', lloc: 'Local de la colla', avisa: true };
+    if (!c.hora) return toast("Tria l'hora"), true;
+    const acte = { id: uid(), data: `${ui.dia}T${c.hora}`, lloc: c.lloc.trim() || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
+    E.actes.push(acte);
+    const avisa = c.avisa && new Date(acte.data) > new Date();
+    if (avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
+    ui.calAssaig = null;
+    toast(avisa ? 'Assaig afegit i colla avisada' : 'Assaig afegit'); return true;
+  },
   tots: d => { Object.keys(ui.marques.v).forEach(k => ui.marques.v[k] = d.v === '1'); return true; },
   'avis-persona': d => { const q = ui.avisPer || []; ui.avisPer = q.includes(d.p) ? q.filter(x => x !== d.p) : [...q, d.p]; return true; },
   'quota-persona': d => { const q = ui.quota.qui; ui.quota.qui = q.includes(d.p) ? q.filter(x => x !== d.p) : [...q, d.p]; return true; },
@@ -1749,7 +1764,8 @@ document.addEventListener('click', async e => {
 // Els camps de text es guarden a mesura que s'escriu, perquè no es perdin en repintar.
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.na) ui.nouAssaig[t.dataset.na] = t.type === 'checkbox' ? t.checked : t.value;
+  if (t.dataset.ca) ui.calAssaig[t.dataset.ca] = t.type === 'checkbox' ? t.checked : t.value;
+  else if (t.dataset.na) ui.nouAssaig[t.dataset.na] = t.type === 'checkbox' ? t.checked : t.value;
   else if (t.dataset.f === 'avis') ui.avis = t.value;
   else if (t.dataset.f === 'multi') ui.form.multi = t.checked;
   else if (t.dataset.f) ui.form[t.dataset.f] = t.value;
