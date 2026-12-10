@@ -1,5 +1,5 @@
 // Service worker: l'app funciona sense connexió i pot mostrar notificacions.
-const CACHE = 'pastorets-v12';
+const CACHE = 'pastorets-v13';
 const FITXERS = ['./', 'index.html', 'estil.css', 'app.js', 'google.js', 'config-google.js', 'config-supabase.js', 'nuvol.js', 'icona.svg', 'icona-180.png', 'icona-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   // Només es desen els fitxers de l'app; les dades de la colla no es guarden a la memòria cau.
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // Sense la memòria cau del navegador (GitHub la guarda 10 minuts): sempre la versió publicada.
+    fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then(r => { const c = r.clone(); caches.open(CACHE).then(cc => cc.put(e.request, c)); return r; })
       .catch(() => caches.match(e.request))
   );
