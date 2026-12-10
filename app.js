@@ -260,8 +260,7 @@ function cartaPrimersPassos() {
         <li>Tria <strong>“Afegeix a la pantalla d'inici”</strong> i toca <strong>“Afegeix”</strong>.</li>
         <li>Obre l'app des de la icona nova. Entraràs directament, sense codi.</li>
       </ol>
-    </section>
-    <div class="fletxa-compartir" aria-hidden="true">↓</div>`;
+    </section>`;
   const perm = 'Notification' in window ? Notification.permission : 'cap';
   if (perm === 'default') return `<section class="carta destacada">
       <h3>Activa els avisos</h3>
