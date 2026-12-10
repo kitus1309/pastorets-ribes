@@ -1,5 +1,5 @@
 // Service worker: l'app funciona sense connexió i pot mostrar notificacions.
-const CACHE = 'pastorets-v25';
+const CACHE = 'pastorets-v26';
 const FITXERS = ['./', 'index.html', 'estil.css', 'app.js', 'google.js', 'config-google.js', 'config-supabase.js', 'nuvol.js', 'icona.svg', 'icona-180.png', 'icona-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
