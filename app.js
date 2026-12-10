@@ -1543,10 +1543,22 @@ function repinta() {
   const y = scrollY; pinta(false); scrollTo({ top: y });
 }
 
-// L'animació d'arrencada es veu almenys uns 2 segons (el logo gairebé muntat), encara que l'app ja sigui a punt.
-const ARRENCADA_MIN = 2000;
+// Animació d'arrencada:
+//  · el primer cop que s'obre l'app: sencera (uns 3 s, amb «Pastorets de Ribes · Bon cop de bastó!»);
+//  · si feia més de 2 hores que no s'obria: curta (uns 2 s, el logo gairebé muntat);
+//  · si s'ha obert fa menys de 2 hores: entra tan ràpid com pot.
+const ARRENCADA_PRIMER = 3000, ARRENCADA_CURTA = 2000, ARRENCADA_RECENT = 2 * 60 * 60 * 1000;
+const arrencadaMin = (() => {
+  try {
+    const abans = +localStorage.getItem('pastorets-ultima-obertura') || 0;
+    const marca = () => localStorage.setItem('pastorets-ultima-obertura', Date.now());
+    marca(); setInterval(marca, 60 * 1000); // mentre és oberta, compta com a «fa poc»
+    document.addEventListener('visibilitychange', marca);
+    return !abans ? ARRENCADA_PRIMER : Date.now() - abans > ARRENCADA_RECENT ? ARRENCADA_CURTA : 0;
+  } catch { return ARRENCADA_CURTA; }
+})();
 function amagaArrencada() {
-  const falta = ARRENCADA_MIN - performance.now();
+  const falta = arrencadaMin - performance.now();
   if (falta > 0) setTimeout(() => document.body.classList.add('llesta'), falta);
   else document.body.classList.add('llesta');
 }
