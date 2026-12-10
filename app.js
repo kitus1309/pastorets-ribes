@@ -234,7 +234,9 @@ function salutacio() {
 }
 
 function heroiActe(a) {
-  const meva = a.resposta[E.jo];
+  // Si un període justificat (lesió, Erasmus…) cobreix aquest assaig, compta com a “no hi seré”.
+  const pj = periodeJust(a.id, E.jo);
+  const meva = a.resposta[E.jo] || (pj ? { v: 'no', motiu: pj.motiu, justifica: true } : undefined);
   const venen = Object.entries(a.resposta).filter(([, r]) => r.v === 'si').map(([k]) => k);
   const noVenen = Object.entries(a.resposta).filter(([, r]) => r.v === 'no');
   return `<section class="heroi">
@@ -251,7 +253,7 @@ function heroiActe(a) {
     </div>
     ${meva?.v === 'no' ? `<div class="motiu"><input type="text" id="motiu" placeholder="Motiu: lesió, Erasmus, feina…" value="${esc(ui.motiuTemp ?? meva.motiu ?? '')}" aria-label="Motiu">
       <button class="boto petit" data-act="motiu" data-a="${a.id}">Desa</button></div>
-      ${estatJustificacio(a.id, E.jo) ? `<div class="just-estat">${estatJustificacio(a.id, E.jo)}</div>` : `<label class="just-demana"><input type="checkbox" id="just-check" ${ui.justFins !== undefined ? 'checked' : ''} data-act="just-toggle">
+      ${pj ? `<div class="just-estat">${estatJustificacio(a.id, E.jo)}</div>` : `<label class="just-demana"><input type="checkbox" id="just-check" ${ui.justFins !== undefined ? 'checked' : ''} data-act="just-toggle">
         <span>És una falta justificada (lesió, Erasmus…). Un cap l'ha d'aprovar.</span></label>
       ${ui.justFins !== undefined ? `<label class="just-fins"><span>Fins a quin dia? (si en són uns quants)</span><input type="date" id="just-fins" value="${esc(ui.justFins)}" min="${a.data.slice(0, 10)}"></label>` : ''}`}` : ''}
     <div class="heroi-peu"><span>${pila(venen, 5)} </span><span><strong>${venen.length}</strong> hi seran · <strong>${noVenen.length}</strong> no ${fun('pals') ? ` · <strong>${venen.reduce((t, id) => t + (E.pals[id] || 0), 0)}</strong> pals` : ''}</span></div>
@@ -468,7 +470,7 @@ function passaLlista() {
     ui.acte = a.id;
     if (!ui.marques || ui.marques.acte !== a.id) {
       ui.marques = { acte: a.id, v: Object.fromEntries(E.persones.map(x => [x.id, a.llista ? (a.llista[x.id] === true ? true : a.llista[x.id] === 'just' ? 'just' : false)
-        : E.justificacions[`${a.id}|${x.id}`] === 'aprovada' ? 'just' : a.resposta[x.id]?.v === 'si'])) };
+        : periodeJust(a.id, x.id)?.estat === 'aprovada' ? 'just' : a.resposta[x.id]?.v === 'si'])) };
     }
     const m = ui.marques.v;
     const n = Object.values(m).filter(v => v === true).length;
@@ -481,7 +483,7 @@ function passaLlista() {
         const r = a.resposta[x.id];
         return `<button class="fila-l" data-act="marca" data-p="${x.id}" data-nom="${esc(x.nom.toLowerCase())}">${av(x.id)}
           <span class="cos"><strong>${esc(x.nom)}</strong>${a.llistaText?.[x.id] && m[x.id] === 'just' ? `<span class="minuscul">Justificat: ${esc(a.llistaText[x.id])}</span>`
-            : E.justificacions[`${a.id}|${x.id}`] === 'aprovada' ? `<span class="minuscul">Justificació aprovada: ${esc(r?.motiu || '')}</span>`
+            : periodeJust(a.id, x.id)?.estat === 'aprovada' ? `<span class="minuscul">Justificació aprovada: ${esc(periodeJust(a.id, x.id).motiu)}</span>`
             : r?.v === 'no' ? `<span class="minuscul">Ha avisat que no${r.motiu ? ': ' + esc(r.motiu) : ''}${r.justifica ? ' (justificació per aprovar)' : ''}</span>` : r?.v === 'si' ? '<span class="minuscul">Va dir que hi seria</span>' : ''}</span>
           <span class="toc ${m[x.id] === true ? 'on' : m[x.id] === 'just' ? 'just' : ''}">${m[x.id] === true ? ic('ok') : m[x.id] === 'just' ? '<b>J</b>' : ''}</span></button>`;
       }).join('')}</div>
@@ -544,13 +546,23 @@ function cartaQuota(q) {
   </section>`;
 }
 
+// Ordre de les temporades: la més nova primer (Sant Pau és al gener; Sant Pere, al juny).
+const pesTemporada = t => { const m = String(t || '').match(/(Pere|Pau)\s*(\d{4})/i); return m ? +m[2] + (/pere/i.test(m[1]) ? .5 : 0) : 0; };
+const temporadaQuota = q => q.temporada || temporadaActual();
+
 function vistaQuotes() {
   const p = jo();
-  const obertes = E.quotes.filter(q => !completa(q));
-  const fetes = E.quotes.filter(completa);
+  const ara = temporadaActual();
+  const daquesta = E.quotes.filter(q => temporadaQuota(q) === ara);
+  const obertes = daquesta.filter(q => !completa(q));
+  const fetes = daquesta.filter(completa);
+  // Si et queda alguna cosa per pagar d'una temporada anterior, també surt a dalt.
+  const deutes = E.quotes.filter(q => temporadaQuota(q) !== ara && !completa(q) && obligats(q).includes(p.id) && q.estat[p.id] !== 'confirmat');
+  const altres = [...new Set(E.quotes.map(temporadaQuota).filter(t => t !== ara))].sort((x, y) => pesTemporada(y) - pesTemporada(x));
   return `<div class="salutacio"><h1>Quotes</h1><p>Marca quan hagis pagat i un cap de colla ho confirmarà.</p></div>
-    <div class="seccio"><h2>Per pagar</h2></div>
-    ${obertes.map(cartaQuota).join('') || '<section class="carta"><p class="buit">Tot pagat! 🎉</p></section>'}
+    <div class="seccio"><h2>${esc(ara || 'Aquesta temporada')}</h2></div>
+    ${obertes.map(cartaQuota).join('') || `<section class="carta"><p class="buit">${daquesta.length ? 'Tot pagat! 🎉' : 'Aquesta temporada encara no hi ha cap quota.'}</p></section>`}
+    ${deutes.length ? `<div class="seccio"><h2>Pendent d'altres temporades</h2></div>${deutes.map(cartaQuota).join('')}` : ''}
     ${p.cap ? `<section class="carta"><h3 style="margin-bottom:14px">Nou pagament</h3>
       <label class="camp"><span>Concepte</span><input class="entrada" type="text" data-q-f="titol" value="${esc(ui.quota.titol)}" placeholder="Sopar de final de temporada"></label>
       <label class="camp"><span>Import (€)</span><input class="entrada" type="number" data-q-f="import" min="0" step="0.5" inputmode="decimal" value="${esc(ui.quota.import)}"></label>
@@ -558,7 +570,13 @@ function vistaQuotes() {
       ${ui.quota.tots ? '' : `<div class="camp"><span>Qui ha de pagar? (${ui.quota.qui.length})</span>
         <div class="xips-tria">${E.persones.map(x => `<button class="xip-tria ${ui.quota.qui.includes(x.id) ? 'on' : ''}" data-act="quota-persona" data-p="${x.id}">${av(x.id, 'p')}${esc(x.nom)}</button>`).join('')}</div></div>`}
       <button class="boto ample" data-act="crea-quota">${ic('envia')} Crea'l i avisa ${ui.quota.tots ? 'la colla' : 'qui ha de pagar'}</button></section>` : ''}
-    ${fetes.length ? `<details class="historial" data-hist ${ui.histQ ? 'open' : ''}><summary><span>Completades i tancades (${fetes.length})</span>${ic('avall')}</summary>${fetes.map(cartaQuota).join('')}</details>` : ''}`;
+    ${fetes.length ? `<details class="historial" data-hist ${ui.histQ ? 'open' : ''}><summary><span>Pagades d'aquesta temporada (${fetes.length})</span>${ic('avall')}</summary>${fetes.map(cartaQuota).join('')}</details>` : ''}
+    ${altres.length ? `<div class="seccio"><h2>Temporades anteriors</h2></div>` : ''}
+    ${altres.map(t => {
+      const qs = E.quotes.filter(q => temporadaQuota(q) === t);
+      const perCobrar = qs.reduce((n, q) => n + (completa(q) ? 0 : obligats(q).filter(id => q.estat[id] !== 'confirmat').length), 0);
+      return `<details class="historial" data-temp-q="${esc(t)}" ${ui.tempQ?.has(t) ? 'open' : ''}><summary><span>${esc(t)} · ${qs.length === 1 ? '1 quota' : `${qs.length} quotes`}${perCobrar ? ` · ${perCobrar} per cobrar` : ' · tot pagat'}</span>${ic('avall')}</summary>${qs.map(cartaQuota).join('')}</details>`;
+    }).join('')}`;
 }
 
 // ---------- Fulls i documents de la colla (en directe des de Google) ----------
@@ -876,13 +894,87 @@ async function escriuLlistaAlFull(a) {
     const p = E.persones.find(x => net(x.nom) === net(n));
     if (!p) continue;
     const v = a.llista[p.id], actual = f[i][col] || '';
-    const nou = v === true ? 'SÍ' : v === 'just' ? (/LESI|ERASMUS|JUSTIF|MALALT|FEINA/i.test(actual) ? actual : (a.llistaText?.[p.id] || 'Justificat')) : 'NO';
+    // Les caselles del full només admeten SÍ, SÍ (TARD), NO, Lesió, ERASMUS i NO FET.
+    const nou = v === true ? (/^SÍ/i.test(actual) ? actual : 'SÍ') : v === 'just' ? (/^(Lesió|ERASMUS)$/i.test(actual) ? actual : opcioJust(a.llistaText?.[p.id])) : 'NO';
     if (nou !== actual) ranges.push({ range: `'${full}'!${lletraCol(col)}${i + 1}`, values: [[nou]] });
   }
   if (ranges.length) await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}/values:batchUpdate`,
     { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: ranges }) });
 }
 const temporadaActual = () => E.temporada || FONTS[0]?.fulls?.[0];
+
+// Errors de Google amb el motiu exacte (per poder-los arreglar), i un consell si és l'app instal·lada.
+function errorGoogle(e, text) {
+  const tipus = e?.type || e?.error || e?.status || e?.message || 'desconegut';
+  if (tipus === 'popup_closed') return toast('Inici de sessió cancel·lat');
+  if (tipus === 'popup_failed_to_open') return toast('El mòbil ha bloquejat la finestra de Google. Permet les finestres emergents i torna-ho a provar.');
+  console.warn('Google:', e);
+  toast(`${text} (motiu: ${String(tipus).slice(0, 60)}).${INSTAL·LADA ? " Prova-ho des del navegador, fora de l'app instal·lada." : ''}`);
+}
+const opcioJust = motiu => /erasmus/i.test(motiu || '') ? 'ERASMUS' : 'Lesió';
+
+// ---------- Persones al full d'assistència ----------
+// La pestanya de la temporada té dues taules amb els noms (assistència a dalt i percentatges a sota).
+// Afegir, canviar el nom o treure algú es fa a totes dues, amb el compte de Google del cap.
+const MARCA_ASSIST = /^(SÍ|SI|NO|LESIÓ|LESIO|ERASMUS|SÍ \(TARD\))$/i;
+async function escriuPersonaAlFull(accio, nomVell, nomNou) {
+  const font = FONTS[0], full = temporadaActual();
+  const info = await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}?fields=sheets.properties(sheetId,title)`);
+  const sheetId = info.sheets.map(x => x.properties).find(x => x.title === full)?.sheetId;
+  if (sheetId === undefined) throw new Error('No trobo la pestanya');
+  const f = await gLlegeix(font.doc, full);
+  const taules = [];
+  f.forEach((fila, i) => fila.forEach((c, j) => { if (/^PASTORETS$/i.test(String(c).trim())) taules.push({ cap: i, col: j }); }));
+  for (const t of taules) {
+    t.files = [];
+    for (let i = t.cap + 1; i < f.length; i++) {
+      const n = String(f[i]?.[t.col] || '').trim();
+      if (!n || /^(ASSIST|PERCENT|PASTORETS)/i.test(n)) break;
+      t.files.push({ fila: i, nom: n });
+    }
+  }
+  const ts = taules.filter(t => t.files.length).sort((a, b) => b.cap - a.cap); // de baix a dalt: els índexs no es mouen
+  if (!ts.length) throw new Error('No trobo la llista de noms');
+  const troba = (t, n) => t.files.find(x => netNom(x.nom) === netNom(n));
+  const reqs = [], valors = [];
+  const cel = (i, j, v) => valors.push({ range: `'${full}'!${lletraCol(j)}${i + 1}`, values: [[v]] });
+
+  if (accio === 'canvia') {
+    ts.forEach(t => { const x = troba(t, nomVell); if (x) cel(x.fila, t.col, nomNou); });
+  } else if (accio === 'treu') {
+    ts.forEach(t => { const x = troba(t, nomVell); if (x) reqs.push({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: x.fila, endIndex: x.fila + 1 } } }); });
+  } else if (accio === 'afegeix') {
+    if (ts.some(t => troba(t, nomNou))) return;
+    // De dalt a baix: primer la taula d'assistència i després la de percentatges, perquè les fórmules de sota
+    // (que llegeixen la fila de dalt de cada persona) quedin apuntant a la persona correcta.
+    let desplaçament = 0;
+    [...ts].sort((x, y) => x.cap - y.cap).forEach(t => {
+      // Ordre alfabètic. Si va l'última, s'insereix abans de l'última persona i se'n fa una còpia (així els rangs s'amplien).
+      const pos = t.files.findIndex(x => nomNou.localeCompare(x.nom, 'ca', { sensitivity: 'base' }) < 0);
+      const ultim = pos < 0;
+      const original = ultim ? t.files.at(-1).fila : t.files[pos].fila;
+      const at = original + desplaçament;
+      const rang = i => ({ sheetId, startRowIndex: i, endRowIndex: i + 1 });
+      reqs.push({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: at, endIndex: at + 1 }, inheritFromBefore: false } });
+      reqs.push({ copyPaste: { source: rang(at + 1), destination: rang(at), pasteType: 'PASTE_NORMAL' } });
+      const fila = ultim ? at + 1 : at;
+      cel(fila, t.col, nomNou);
+      // La fila nova surt copiada d'una persona: se'n treuen les marques (SÍ, NO, Lesió…) i es deixen les fórmules i els “NO FET”.
+      (f[original] || []).forEach((v, j) => { if (j !== t.col && MARCA_ASSIST.test(String(v).trim())) cel(fila, j, ''); });
+      desplaçament++;
+    });
+  }
+  if (reqs.length) await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: reqs }) });
+  if (valors.length) await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}/values:batchUpdate`,
+    { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: valors }) });
+}
+// Abans de tocar la colla: amb el núvol, cal el compte de Google (els canvis van primer al full).
+async function colla(accio, nomVell, nomNou) {
+  if (!nuvolActiu()) return true;
+  if (!gConnectat(FONTS[0]?.doc)) { toast("Connecta el teu compte de Google: la colla també es canvia al full"); accions['ves-connecta'](); return false; }
+  try { await escriuPersonaAlFull(accio, nomVell, nomNou); return true; }
+  catch (e) { toast(e.status === 403 ? 'El teu compte no pot editar el full' : "No s'ha pogut canviar al full. Torna-ho a provar."); return false; }
+}
 
 // ---------- Pagaments al full d'economia ----------
 // Cada concepte és un bloc de columnes: títol a dalt, noms a sota i l'import al costat. Pagat = import més gran que zero.
@@ -942,32 +1034,49 @@ async function canviaPagament(qid, pid, pagat) {
 }
 
 // ---------- Justificacions ----------
+// Una justificació és un període: del dia de l'assaig on es demana fins al dia “fins”.
+// Cobreix tots els assajos d'aquells dies, també els que es creïn més tard.
+// La resposta pròpia d'un assaig (per exemple, “hi seré”) mana sobre el període.
+function periodeJust(aid, pid) {
+  const a = E.actes.find(x => x.id === aid); if (!a) return null;
+  const propia = a.resposta[pid];
+  if (propia && !propia.justifica) return null;
+  const d = a.data.slice(0, 10);
+  const fonts = propia?.justifica ? [a] : E.actes;
+  for (const y of fonts) {
+    const r = y.resposta?.[pid];
+    if (!r?.justifica) continue;
+    const ini = y.data.slice(0, 10), fi = r.fins && r.fins > ini ? r.fins : ini;
+    if (d >= ini && d <= fi) return { clau: `${y.id}|${pid}`, motiu: r.motiu, ini, fi, estat: E.justificacions[`${y.id}|${pid}`] || 'pendent' };
+  }
+  return null;
+}
+const diaCurt = d => { const [, m, dd] = d.split('-'); return `${+dd}/${+m}`; };
+const textPeriode = pj => pj.fi > pj.ini ? `del ${diaCurt(pj.ini)} al ${diaCurt(pj.fi)}` : dia(pj.ini + 'T12:00');
+
 function estatJustificacio(aid, pid) {
-  const r = E.actes.find(x => x.id === aid)?.resposta[pid];
-  if (!r?.justifica) return '';
-  const e = E.justificacions[`${aid}|${pid}`];
-  return e === 'aprovada' ? `<span class="xip verd">${ic('ok')} Justificació aprovada</span>`
-    : e === 'rebutjada' ? `<span class="xip vermell">Un cap no l'ha aprovada</span>`
-    : `<span class="xip or">${ic('rellotge')} Justificació per aprovar</span>`;
+  const pj = periodeJust(aid, pid);
+  if (!pj) return '';
+  const quan = pj.fi > pj.ini ? ` (fins al ${diaCurt(pj.fi)})` : '';
+  return pj.estat === 'aprovada' ? `<span class="xip verd">${ic('ok')} Justificació aprovada${quan}</span>`
+    : pj.estat === 'rebutjada' ? `<span class="xip vermell">Un cap no l'ha aprovada</span>`
+    : `<span class="xip or">${ic('rellotge')} Justificació per aprovar${quan}</span>`;
 }
 function cartaJustificacions() {
-  const grups = new Map();
-  E.actes.filter(a => !a.llista || a.llista).forEach(a => Object.entries(a.resposta).forEach(([pid, r]) => {
+  const peticions = [];
+  E.actes.forEach(a => Object.entries(a.resposta).forEach(([pid, r]) => {
     if (!r?.justifica || E.justificacions[`${a.id}|${pid}`] || !persona(pid)) return;
-    const k = `${pid}|${r.motiu}`;
-    if (!grups.has(k)) grups.set(k, { pid, motiu: r.motiu, actes: [] });
-    grups.get(k).actes.push(a);
+    peticions.push({ pid, motiu: r.motiu, clau: `${a.id}|${pid}`, pj: periodeJust(a.id, pid) });
   }));
-  if (!grups.size) return '';
+  if (!peticions.length) return '';
   return `<section class="carta destacada"><h3 style="margin:0 0 4px">Justificacions per aprovar</h3>
-    <p class="minuscul" style="margin:0 0 10px">Si l'aproves, aquell dia sortirà com a justificat a la llista i al full.</p>
-    ${[...grups.values()].map(g => {
-      const claus = g.actes.map(a => `${a.id}|${g.pid}`).join(',');
-      const dies = g.actes.sort((a, b) => a.data.localeCompare(b.data)).map(a => dia(a.data)).join(', ');
+    <p class="minuscul" style="margin:0 0 10px">Si l'aproves, aquells dies sortirà com a justificat a la llista i al full, també als assajos que es creïn més endavant.</p>
+    ${peticions.map(g => {
+      const n = E.actes.filter(a => periodeJust(a.id, g.pid)?.clau === g.clau).length;
       return `<div class="fila-l" style="padding:10px 0;align-items:flex-start">${av(g.pid)}<span class="cos"><strong>${esc(nom(g.pid))}: ${esc(g.motiu)}</strong>
-        <span class="minuscul">${esc(dies)}</span>
-        <span class="fila" style="gap:8px;margin-top:8px"><button class="boto petit" data-act="justifica" data-k="${claus}" data-e="aprovada">${ic('ok')} Aprova</button>
-        <button class="boto petit fantasma" data-act="justifica" data-k="${claus}" data-e="rebutjada">Rebutja</button></span></span></div>`;
+        <span class="minuscul">${esc(maj(textPeriode(g.pj)))}${n > 1 ? ` · ${n} assajos de moment` : ''}</span>
+        <span class="fila" style="gap:8px;margin-top:8px"><button class="boto petit" data-act="justifica" data-k="${g.clau}" data-e="aprovada">${ic('ok')} Aprova</button>
+        <button class="boto petit fantasma" data-act="justifica" data-k="${g.clau}" data-e="rebutjada">Rebutja</button></span></span></div>`;
     }).join('')}</section>`;
 }
 
@@ -1232,13 +1341,15 @@ const accions = {
     const demana = $('#just-check')?.checked;
     if (demana) {
       if (!m) return toast('Escriu el motiu: lesió, Erasmus…'), true;
-      const fins = $('#just-fins')?.value || a.data.slice(0, 10);
-      const quins = E.actes.filter(x => !x.llista && x.data.slice(0, 10) >= a.data.slice(0, 10) && x.data.slice(0, 10) <= fins);
-      if (!quins.includes(a)) quins.push(a);
-      quins.forEach(x => { x.resposta[E.jo] = { v: 'no', motiu: m, justifica: true }; });
+      const ini = a.data.slice(0, 10);
+      const fins = ($('#just-fins')?.value || '') > ini ? $('#just-fins').value : ini;
+      a.resposta[E.jo] = { v: 'no', motiu: m, justifica: true, ...(fins > ini ? { fins } : {}) };
+      // Les respostes pròpies dels altres assajos del període deixen pas al període.
+      E.actes.forEach(x => { const d = x.data.slice(0, 10); if (x !== a && !x.llista && d > ini && d <= fins && x.resposta[E.jo] && !x.resposta[E.jo].justifica) delete x.resposta[E.jo]; });
       ui.justFins = undefined; ui.motiuTemp = undefined;
-      toast(quins.length > 1 ? `Demanat per a ${quins.length} assajos. Un cap ho ha d'aprovar.` : "Demanat. Un cap ho ha d'aprovar.");
-      avisaCaps('justificacio', 'Justificació per aprovar', `${nom(E.jo)}: ${m} (${quins.length > 1 ? `${quins.length} assajos` : diaHora(a.data).toLowerCase()}).`);
+      const quan = fins > ini ? `del ${diaCurt(ini)} al ${diaCurt(fins)}` : diaHora(a.data).toLowerCase();
+      toast(`Demanat ${fins > ini ? quan : ''}. Un cap ho ha d'aprovar.`.replace('  ', ' ').replace(' .', '.'));
+      avisaCaps('justificacio', 'Justificació per aprovar', `${nom(E.jo)}: ${m} (${quan}).`);
       return true;
     }
     a.resposta[E.jo].motiu = m; ui.motiuTemp = undefined; toast('Motiu desat');
@@ -1252,10 +1363,9 @@ const accions = {
     for (const k of claus) {
       const [aid, p] = k.split('|'); pid = p;
       E.justificacions[k] = estat;
-      const a = E.actes.find(x => x.id === aid);
-      motiu = a?.resposta[p]?.motiu || motiu;
-      // Si ja s'havia passat llista, la falta passa a justificada (o torna a ser falta) també al full.
-      if (a?.llista && a.llista[p] !== true) {
+      motiu = E.actes.find(x => x.id === aid)?.resposta[p]?.motiu || motiu;
+      // Els assajos del període on ja s'havia passat llista passen a justificat (o tornen a falta), també al full.
+      for (const a of E.actes.filter(x => x.llista && periodeJust(x.id, p)?.clau === k && x.llista[p] !== true)) {
         a.llista[p] = estat === 'aprovada' ? 'just' : false;
         if (estat === 'aprovada') (a.llistaText ||= {})[p] = motiu; else delete a.llistaText?.[p];
         if (nuvolActiu() && gConnectat(FONTS[0]?.doc)) await escriuLlistaAlFull(a).catch(() => toast("No s'ha pogut desar al full"));
@@ -1379,7 +1489,7 @@ const accions = {
     const titol = ui.quota.titol.trim(), imp = parseFloat(ui.quota.import);
     if (!titol || !(imp > 0)) return toast("Posa-hi el concepte i l'import"), true;
     if (!ui.quota.tots && !ui.quota.qui.length) return toast('Tria qui ha de pagar'), true;
-    E.quotes.unshift({ id: uid(), titol, import: imp, qui: ui.quota.tots ? null : [...ui.quota.qui], estat: {} });
+    E.quotes.unshift({ id: uid(), titol, import: imp, qui: ui.quota.tots ? null : [...ui.quota.qui], estat: {}, temporada: temporadaActual() });
     ui.quota = quotaBuida();
     notifica('Nou pagament', `${titol}: ${euros(imp)}`, ui.quota.tots ? null : [...ui.quota.qui], 'pagament');
   },
@@ -1391,10 +1501,11 @@ const accions = {
   'afegeix-fila': () => { const k = `${ui.font}|${ui.fullNom}`; E.filesNoves[k] = (E.filesNoves[k] || 0) + 1; return true; },
   'desfes-edicions': () => { const k = `${ui.font}|${ui.fullNom}`; delete E.edicions[k]; delete E.filesNoves[k]; toast('Canvis desfets'); return true; },
   'importa-colla': () => { importaColla(); },
-  elimina: d => {
+  elimina: async d => {
     const clau = `${d.t}:${d.id}`;
     if (ui.confirma !== clau) { ui.confirma = clau; return true; }
     ui.confirma = null;
+    if (d.t === 'persona' && E.persones.length > 1 && !(await colla('treu', persona(d.id)?.nom))) return true;
     if (d.t === 'avis') E.avisos = E.avisos.filter(x => x.id !== d.id);
     if (d.t === 'enquesta') E.enquestes = E.enquestes.filter(x => x.id !== d.id);
     if (d.t === 'quota') E.quotes = E.quotes.filter(x => x.id !== d.id);
@@ -1425,10 +1536,16 @@ const accions = {
   'tanca-invitacio': () => { ui.invitacio = null; return true; },
   'copia-invitacio': async d => { try { await navigator.clipboard.writeText(d.t); toast('Missatge copiat'); } catch { toast('No s’ha pogut copiar'); } return true; },
   'persona-edita': d => { ui.editaPersona = d.p; return true; },
-  'persona-desa': d => { const v = $('[data-pnom]').value.trim(); if (v) persona(d.p).nom = v; ui.editaPersona = null; return true; },
-  'persona-afegeix': () => {
+  'persona-desa': async d => {
+    const v = $('[data-pnom]').value.trim(), x = persona(d.p);
+    if (v && v !== x.nom) { if (!(await colla('canvia', x.nom, v))) return true; x.nom = v; toast('Nom canviat, també al full'); }
+    ui.editaPersona = null; return true;
+  },
+  'persona-afegeix': async () => {
     const n = (ui.nouMembre || '').trim();
     if (!n) return toast('Escriu el nom'), true;
+    if (E.persones.some(x => netNom(x.nom) === netNom(n))) return toast(`Ja hi ha algú que es diu ${n}`), true;
+    if (!(await colla('afegeix', null, n))) return true;
     const id = uid();
     E.persones.push({ id, nom: n, cap: false }); ui.nouMembre = ''; ui.marques = null;
     toast(`${n} ja és de la colla`);
@@ -1436,10 +1553,10 @@ const accions = {
     return true;
   },
   arxiva: d => { const q = E.quotes.find(x => x.id === d.q); q.arxivada = !q.arxivada; toast(q.arxivada ? 'Quota tancada' : 'Quota oberta de nou'); return true; },
-  'tria-fulls': () => { gTriaFulls().catch(() => toast('No s\'ha pogut obrir el selector de Google')); return false; },
+  'tria-fulls': () => { gTriaFulls().catch(e => errorGoogle(e, "No s'ha pogut obrir el selector de Google")); return false; },
   'connecta-google': () => {
     if (G.actiu) {
-      gConnecta().then(() => pinta(false)).catch(e => toast(e?.type === 'popup_closed' ? 'Inici de sessió cancel·lat' : 'No s\'ha pogut connectar amb Google'));
+      gConnecta().then(() => pinta(false)).catch(e => errorGoogle(e, "No s'ha pogut connectar amb Google"));
       return false;
     }
     // Simulació: a l'app real s'obre la finestra de Google per triar el compte i donar permís.
@@ -1587,6 +1704,8 @@ document.addEventListener('toggle', e => {
   const q = e.target.dataset?.qdet;
   if (q) e.target.open ? ui.qObertes.add(q) : ui.qObertes.delete(q);
   if (e.target.hasAttribute?.('data-hist')) ui.histQ = e.target.open;
+  const tq = e.target.dataset?.tempQ;
+  if (tq) { ui.tempQ ||= new Set(); e.target.open ? ui.tempQ.add(tq) : ui.tempQ.delete(tq); }
   if (e.target.hasAttribute?.('data-connecta')) ui.connectaObert = e.target.open;
 }, true);
 

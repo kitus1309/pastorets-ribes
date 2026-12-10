@@ -97,6 +97,14 @@ async function recordatoris() {
     if (error) continue;
     const { data: resp } = await admin.from("registres").select("persona, dades").eq("col", "resposta").like("id", `${a.id}|%`);
     const noHiSeran = new Set((resp || []).filter((r) => r.dades?.v?.v === "no").map((r) => r.persona));
+    // També qui té un període justificat (lesió, Erasmus…) que cobreix aquest dia, si no ha dit res d'aquest assaig.
+    const dia = data.slice(0, 10);
+    const { data: periodes } = await admin.from("registres").select("persona, dades").eq("col", "resposta").not("dades->v->>fins", "is", null);
+    const actesPerId = new Map((actes || []).map((x) => [x.id, String(x.dades?.data || "").slice(0, 10)]));
+    for (const r of periodes || []) {
+      const ini = actesPerId.get(r.dades?.acte), fi = r.dades?.v?.fins;
+      if (r.dades?.v?.justifica && ini && dia >= ini && dia <= fi && !(resp || []).some((x) => x.persona === r.persona)) noHiSeran.add(r.persona);
+    }
     const lloc = a.dades?.lloc ? ` · ${a.dades.lloc}` : "";
     enviades += await envia("Assaig d'aquí a una hora", `A les ${data.slice(11, 16)}${lloc}. Porta els pals!`, "recordatori", (persona) => !noHiSeran.has(persona));
   }

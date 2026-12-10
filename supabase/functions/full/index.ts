@@ -168,7 +168,7 @@ async function sincronitza() {
   if (esborra.length) await admin.from("registres").delete().eq("col", "llista").in("id", esborra);
   Object.assign(resultat, { canvis: canvis.length, esborrats: esborra.length });
   if (cfg.economia) {
-    try { resultat.pagaments = await sincronitzaPagaments(cfg.economia, perNom); } catch (e) { resultat.pagaments = String(e); }
+    try { resultat.pagaments = await sincronitzaPagaments(cfg.economia, perNom, full); } catch (e) { resultat.pagaments = String(e); }
   }
   return resultat;
 }
@@ -198,17 +198,26 @@ export function blocsEconomia(f: string[][]) {
   return blocs;
 }
 
-async function sincronitzaPagaments(eco: Font, perNom: Map<string, string>) {
+// Temporada d'un concepte: la que diu el títol (“QUOTA st Pere 2025” → “Sant Pere 2025”) o, si no en diu cap,
+// la del concepte següent del full (els blocs van per ordre de temps), o l'anterior, o l'actual.
+const temporadaTitol = (t: string) => { const m = t.match(/(PERE|PAU)\s*(\d{4})/i); return m ? `Sant ${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}` : null; };
+function temporadesBlocs(titols: string[], actual: string) {
+  const t = titols.map(temporadaTitol);
+  return t.map((x, i) => x || t.slice(i + 1).find(Boolean) || t.slice(0, i).reverse().find(Boolean) || actual);
+}
+
+async function sincronitzaPagaments(eco: Font, perNom: Map<string, string>, actual: string) {
   const pest = await pestanyes(eco.doc);
   const gid = pest.find((p) => p.nom === eco.fulls?.[0])?.gid ?? pest[0]?.gid;
   if (!gid) return "sense pestanya";
   const blocs = blocsEconomia(await llegeixFull(eco.doc, gid));
+  const temps = temporadesBlocs(blocs.map((b) => b.titol), actual);
   const { data: regs } = await admin.from("registres").select("col, id, persona, dades").in("col", ["quota", "pagament"]);
   const quotes = (regs || []).filter((r) => r.col === "quota");
   const pags = new Map((regs || []).filter((r) => r.col === "pagament").map((r) => [r.id, r]));
   const canvis: { col: string; id: string; persona: string | null; dades: unknown }[] = [];
   const esborra: string[] = [];
-  for (const b of blocs) {
+  for (const [bi, b] of blocs.entries()) {
     const fets = b.files.map((x) => ({ pid: perNom.get(net(x.nom)), import: x.import })).filter((x) => x.pid) as { pid: string; import: number | null }[];
     // Les despeses i els blocs sense ningú de la colla no són quotes.
     if (/DESPES/i.test(b.titol) || !fets.length) continue;
@@ -216,9 +225,12 @@ async function sincronitzaPagaments(eco: Font, perNom: Map<string, string>) {
     if (!q) {
       const imports = fets.map((x) => x.import).filter((x): x is number => !!x && x > 0);
       const moda = imports.sort((a, c) => imports.filter((v) => v === c).length - imports.filter((v) => v === a).length)[0] || 0;
-      q = { col: "quota", id: uid(), persona: null, dades: { titol: b.titol, import: moda, qui: fets.map((x) => x.pid), delFull: true } };
+      q = { col: "quota", id: uid(), persona: null, dades: { titol: b.titol, import: moda, qui: fets.map((x) => x.pid), delFull: true, temporada: temps[bi] } };
       quotes.push(q);
       canvis.push(q);
+    } else if (!q.dades?.temporada) {
+      q.dades = { ...q.dades, temporada: temps[bi] };
+      canvis.push({ col: "quota", id: q.id, persona: null, dades: q.dades });
     }
     const pagat = new Set(fets.filter((x) => (x.import || 0) > 0).map((x) => x.pid));
     for (const pid of pagat) {
