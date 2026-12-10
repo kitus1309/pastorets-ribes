@@ -31,6 +31,7 @@ const P = {
   camisa: '<path d="M8 3 3 6l2 5 3-1.5V21h8V9.5l3 1.5 2-5-5-3a4 4 0 0 1-8 0Z"/>',
   doc: '<path d="M7 3h7l5 5v13H7Z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>',
   mobil: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  compartir: '<path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/>',
   rellotge: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   text: '<path d="M5 6h14M5 12h14M5 18h9"/>',
   persones: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
@@ -52,7 +53,6 @@ const P = {
   envia: '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4Z"/>',
   foto: '<rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/>',
   llibre: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5Z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20"/>',
-  reinicia: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   cadenat: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -236,6 +236,41 @@ function heroiActe(a) {
   </section>`;
 }
 
+// ---------- Primers passos: instal·lar l'app i activar els avisos ----------
+const ES_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const INSTAL·LADA = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let PROMPTE_INSTAL·LA = null;
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); PROMPTE_INSTAL·LA = e;
+  if (ui.vista === 'inici' && !document.body.classList.contains('sense-sessio')) pinta(false);
+});
+addEventListener('appinstalled', () => { PROMPTE_INSTAL·LA = null; if (ui.vista === 'inici') pinta(false); });
+
+function cartaPrimersPassos() {
+  if (typeof nuvolActiu === 'function' && !nuvolActiu()) return '';
+  if (!INSTAL·LADA && PROMPTE_INSTAL·LA) return `<section class="carta destacada">
+      <h3>Instal·la l'app al mòbil</h3>
+      <p class="minuscul" style="margin:0 0 12px">Tindràs la icona a la pantalla d'inici i entraràs directament, sense codi.</p>
+      <button class="boto" style="width:100%" data-act="installa">${ic('mobil')} Instal·la l'app</button>
+    </section>`;
+  if (!INSTAL·LADA && ES_IOS) return `<section class="carta destacada">
+      <h3>Posa l'app a la pantalla d'inici</h3>
+      <ol class="passos">
+        <li>Toca el botó de compartir <span class="icona-compartir" aria-hidden="true">${ic('compartir')}</span> de Safari, a baix de tot.</li>
+        <li>Tria <strong>“Afegeix a la pantalla d'inici”</strong> i toca <strong>“Afegeix”</strong>.</li>
+        <li>Obre l'app des de la icona nova. Entraràs directament, sense codi.</li>
+      </ol>
+    </section>
+    <div class="fletxa-compartir" aria-hidden="true">↓</div>`;
+  const perm = 'Notification' in window ? Notification.permission : 'cap';
+  if (perm === 'default') return `<section class="carta destacada">
+      <h3>Activa els avisos</h3>
+      <p class="minuscul" style="margin:0 0 12px">T'arribaran al mòbil els assajos nous, els avisos i les enquestes.</p>
+      <button class="boto" style="width:100%" data-act="activa-notif">${ic('campana')} Activa els avisos</button>
+    </section>`;
+  return '';
+}
+
 function vistaInici() {
   const p = jo();
   const prop = propers()[0];
@@ -244,6 +279,7 @@ function vistaInici() {
   const pend = pendents();
   return `
     <div class="salutacio"><h1>${salutacio()}, ${esc(p.nom)}</h1><p>${maj(new Date().toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}${p.cap ? ' · <span class="xip or">Cap de colla</span>' : ''}</p></div>
+    ${cartaPrimersPassos()}
     ${prop ? heroiActe(prop) : `<section class="heroi">
       <span class="etiq">Proper assaig</span>
       <div class="heroi-cap"><div class="calendari"><div class="mes">?</div><div class="num">–</div></div>
@@ -835,7 +871,7 @@ function importaColla() {
 
 function cartaInvitacio() {
   const { pid, codi } = ui.invitacio, n = nom(pid), url = enllaçInvitacio(codi);
-  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes:\n${url}\nObre l'enllaç i, si et demana el codi, posa-hi ${codi}. Després instal·la-la al mòbil perquè t'arribin els avisos.`;
+  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes:\n${url}\nObre l'enllaç i entraràs directament. Després segueix els passos que surten a dalt per instal·lar-la al mòbil i activar els avisos.`;
   return `<section class="carta invitacio">
     <div class="seccio" style="margin:0 0 6px"><h2>Invitació per a ${esc(n)}</h2><button class="treu" data-act="tanca-invitacio" aria-label="Tanca">${ic('no')}</button></div>
     <div class="codi-gran">${codi}</div>
@@ -1177,7 +1213,14 @@ const accions = {
     toast(r === 'granted' ? 'Notificacions activades' : "No s'han activat"); return true;
   },
   'prova-notif': () => { notificaLocal('Pastorets de Ribes', 'Això és una notificació de prova. Bon cop de bastó!'); return true; },
-  reinicia: () => { E = dadesInicials(); ui.vista = 'inici'; ui.marques = null; ui.acte = null; ui.dia = null; ui.mes = mesActual(); ui.confirma = null; toast('Dades reiniciades'); }
+  installa: async () => {
+    if (!PROMPTE_INSTAL·LA) return true;
+    PROMPTE_INSTAL·LA.prompt();
+    const { outcome } = await PROMPTE_INSTAL·LA.userChoice;
+    PROMPTE_INSTAL·LA = null;
+    if (outcome === 'accepted') toast("Instal·lada! Ja la tens a la pantalla d'inici.");
+    return true;
+  }
 };
 
 document.addEventListener('click', async e => {

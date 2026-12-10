@@ -147,7 +147,7 @@ async function entraAmbCodi(codi) {
     const { data, error } = await NUVOL.db.rpc('entra', { p_codi: codi });
     if (error) return pantallaEntrada(/incorrecte/i.test(error.message) ? 'Aquest codi no és correcte o ja no funciona.' : 'No s\'ha pogut entrar. Comprova la connexió.');
     NUVOL.persona = data;
-    history.replaceState(null, '', location.pathname);
+    recordaCodi(codi);
     await comença();
   } catch { pantallaEntrada('No s\'ha pogut entrar. Comprova la connexió.'); }
 }
@@ -162,14 +162,37 @@ async function comença() {
   if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
 }
 
+// El codi de l'enllaç es guarda perquè ningú l'hagi d'escriure mai: ni a la web ni a l'app instal·lada.
+// A l'iPhone, l'app de la pantalla d'inici no comparteix la sessió amb Safari; per això l'adreça que es
+// desa a la pantalla d'inici porta el codi (a la barra d'adreces i al manifest).
+const CODI_LOCAL = 'pastorets-codi';
+function recordaCodi(codi) {
+  try { localStorage.setItem(CODI_LOCAL, codi); } catch {}
+  const amb = `${location.pathname}#entra=${codi}`;
+  if (ES_IOS && !INSTAL·LADA) { history.replaceState(null, '', amb); posaManifest(codi); }
+  else history.replaceState(null, '', location.pathname);
+}
+function posaManifest(codi) {
+  const base = new URL('./', location.href).href;
+  const m = {
+    name: 'Pastorets de Ribes', short_name: 'Pastorets', lang: 'ca', display: 'standalone',
+    start_url: `${base}#entra=${codi}`, scope: base, background_color: '#f4f6fb', theme_color: '#24467f',
+    icons: [{ src: base + 'icona-512.png', sizes: '512x512', type: 'image/png' }, { src: base + 'icona-180.png', sizes: '180x180', type: 'image/png' }],
+  };
+  const l = document.querySelector('link[rel="manifest"]');
+  if (l) l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m));
+}
+
 async function arrencaNuvol() {
   NUVOL.db = supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.clau, { auth: { persistSession: true, autoRefreshToken: true } });
-  const codiEnllaç = (location.hash.match(/entra=([A-Z0-9]{6})/i) || [])[1];
+  let desat = null; try { desat = localStorage.getItem(CODI_LOCAL); } catch {}
+  const codiEnllaç = ((location.hash.match(/entra=([A-Z0-9]{6})/i) || [])[1] || '').toUpperCase() || null;
   const { data: { session } } = await NUVOL.db.auth.getSession();
-  if (codiEnllaç) return entraAmbCodi(codiEnllaç);
-  if (!session) return pantallaEntrada();
-  const { data } = await NUVOL.db.from('usuaris').select('persona').maybeSingle();
-  if (!data) return pantallaEntrada();
+  const { data } = session ? await NUVOL.db.from('usuaris').select('persona').maybeSingle() : { data: null };
+  // Si ja hi ha sessió amb aquest mateix codi, no cal tornar a entrar.
+  if (codiEnllaç && !(data && codiEnllaç === desat)) return entraAmbCodi(codiEnllaç);
+  if (!data) return desat ? entraAmbCodi(desat) : pantallaEntrada();
+  if (codiEnllaç) recordaCodi(codiEnllaç);
   NUVOL.persona = data.persona;
   try { await comença(); } catch { $('#vista').innerHTML = '<section class="carta"><p class="buit">No s\'han pogut carregar les dades. Comprova la connexió i torna-ho a provar.</p></section>'; }
 }
