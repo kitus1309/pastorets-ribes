@@ -446,3 +446,13 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .disp { display: block; margin-top: 2px; }
 .disp .no { opacity: .6; }
 .disp.no { opacity: .6; }
+
+.confirma-elim { display: inline-flex; gap: 6px; flex: none; white-space: nowrap; }
+.confirma-elim .boto { white-space: nowrap; }
+.fila-confirma { background: var(--vermell-suau); border-radius: 14px; padding-left: 10px !important; padding-right: 10px !important; }
+.fila-confirma .cos strong { white-space: normal; }
+
+/* Membres: si els botons no hi caben al costat del nom (mòbils estrets), baixen a una segona línia. */
+.fila-membre { flex-wrap: wrap; row-gap: 4px; }
+.fila-membre .cos { flex: 1 1 130px; min-width: 130px; }
+.accions-p { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }

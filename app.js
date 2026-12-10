@@ -393,7 +393,7 @@ function vistaAssajos() {
     <div class="salutacio"><h1>Assajos i enquestes</h1><p>Vota quan et va bé i mira què s'ha decidit.</p></div>
     ${propers().length ? `<div class="seccio"><h2>Assajos fixats</h2></div>
       <div class="files">${propers().map(a => `<button class="fila-l" data-act="vista" data-v="inici">
-        <span class="icona-q verd">${ic('assajos')}</span><span class="cos"><strong>${esc(diaHora(a.data))}</strong><span class="minuscul">${esc(a.lloc)} · ${falten(a.data)}${fun('pals') ? ` · ${Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0)} pals` : ''}</span></span>
+        <span class="icona-q verd">${ic('assajos')}</span><span class="cos"><strong>${esc(diaHora(a.data))}</strong><span class="minuscul">${esc(a.lloc)} · ${falten(a.data)}${fun('pals') ? ` · ${Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0) === 1 ? '1 pal' : `${Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0)} pals`}` : ''}</span></span>
         ${a.resposta[E.jo] ? `<span class="xip ${a.resposta[E.jo].v === 'si' ? 'verd' : 'vermell'}">${a.resposta[E.jo].v === 'si' ? 'Hi seràs' : 'No hi seràs'}</span>` : '<span class="xip or">Respon</span>'}</button>`).join('')}</div>` : ''}
     ${fun('enquestes') ? `<div class="seccio"><h2>Enquestes obertes</h2></div>
     ${p.cap ? formulariEnquesta() : ''}
@@ -474,7 +474,7 @@ function passaLlista() {
     const n = Object.values(m).filter(v => v === true).length;
     const palsHi = Object.entries(m).filter(([, v]) => v === true).reduce((t, [id]) => t + (E.pals[id] || 0), 0);
     detall = `<div class="seccio"><h2>${esc(diaHora(a.data))}</h2>${a.llista ? '<span class="xip verd">Llista passada</span>' : '<span class="xip or">Per passar</span>'}</div>
-      <div class="fila" style="margin:-4px 2px 10px">${fun('pals') ? `<span class="xip ${palsHi >= 8 ? 'verd' : 'or'}">${ic('pal')} ${palsHi} pals entre els que hi són</span>` : ''}<span style="flex:1"></span>${botoElimina('acte', a.id, "Elimina l'assaig")}</div>
+      <div class="fila" style="margin:-4px 2px 10px">${fun('pals') ? `<span class="xip ${palsHi >= 8 ? 'verd' : 'or'}">${ic('pal')} ${palsHi === 1 ? '1 pal' : `${palsHi} pals`} entre els que hi són</span>` : ''}<span style="flex:1"></span>${botoElimina('acte', a.id, "Elimina l'assaig")}</div>
       <div class="cerca">${ic('cerca')}<input type="search" placeholder="Busca algú…" data-cerca aria-label="Busca algú"></div>
       <p class="minuscul" style="margin:0 2px 10px">Toca una persona per canviar-la: ${ic('ok')} hi és · <b>J</b> justificat (lesió, Erasmus…) · buit, no hi és.</p>
       <div class="files">${E.persones.map(x => {
@@ -513,7 +513,8 @@ const fun = k => E.funcions?.[k] !== false;
 // Botó d'eliminar amb confirmació: el primer toc demana "Segur?", el segon elimina.
 function botoElimina(t, id, text = 'Elimina') {
   const segur = ui.confirma === `${t}:${id}`;
-  return `<button class="boto petit perill ${segur ? 'segur' : ''}" data-act="elimina" data-t="${t}" data-id="${id}">${segur ? 'Segur? Toca per confirmar' : ic('paperera') + ' ' + text}</button>`;
+  if (segur) return `<span class="confirma-elim"><button class="boto petit perill segur" data-act="elimina" data-t="${t}" data-id="${id}">${ic('paperera')} Sí, elimina</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span>`;
+  return `<button class="boto petit perill" data-act="elimina" data-t="${t}" data-id="${id}">${ic('paperera')} ${text}</button>`;
 }
 
 function cartaQuota(q) {
@@ -1069,15 +1070,18 @@ function seccioColla() {
   return `<div class="seccio"><h2>La colla (${E.persones.length})</h2>${cap ? `<button class="enllac" data-act="importa-colla">Importa-la del full</button>` : ''}</div>
     ${cap ? resumDispositius() : ''}
     ${ui.invitacio ? cartaInvitacio() : ''}
-    <div class="files">${E.persones.map(x => ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
+    <div class="files">${E.persones.map(x => ui.confirma === 'persona:' + x.id ? `<div class="fila-l fila-confirma">${av(x.id)}
+        <span class="cos"><strong>Vols treure ${esc(x.nom)} de la colla?</strong><span class="minuscul">Se li tancarà la sessió a l'app.</span></span>
+        <span class="confirma-elim"><button class="boto petit perill segur" data-act="elimina" data-t="persona" data-id="${x.id}">Treu-lo</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span></div>`
+      : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num ? `<span class="minuscul">Núm. ${x.num}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
-        ${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
+      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${x.num ? `<span class="minuscul">Núm. ${x.num}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
+        <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
           <button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
-          ${ui.confirma === 'persona:' + x.id ? botoElimina('persona', x.id) : `<button class="treu" data-act="elimina" data-t="persona" data-id="${x.id}" aria-label="Treu ${esc(x.nom)} de la colla">${ic('paperera')}</button>`}`
-        : x.cap ? '<span class="xip or">Cap</span>' : ''}</div>`).join('')}
+          <button class="treu" data-act="elimina" data-t="persona" data-id="${x.id}" aria-label="Treu ${esc(x.nom)} de la colla">${ic('paperera')}</button>`
+        : x.cap ? '<span class="xip or">Cap</span>' : ''}</span></div>`).join('')}
       ${cap ? `<div class="fila-l"><span class="icona-q">${ic('mes1')}</span><input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-nou-membre value="${esc(ui.nouMembre || '')}" placeholder="Nom de la persona nova" aria-label="Nom de la persona nova">
         <button class="boto petit" data-act="persona-afegeix">Afegeix</button></div>` : ''}
     </div>`;
@@ -1138,7 +1142,7 @@ function vistaMes() {
         <div class="comptador"><button data-act="pals" data-d="-1" aria-label="Un pal menys" ${!meus ? 'disabled' : ''}>−</button>
         <span>${meus ?? '–'}</span><button data-act="pals" data-d="1" aria-label="Un pal més" ${meus >= MAX_PALS ? 'disabled' : ''}>+</button></div>
       </div>
-      <div class="minuscul" style="margin-top:12px">Entre tota la colla: <strong>${total} pals</strong>${sense ? ` · ${sense} persones encara no ho han dit` : ''}</div>
+      <div class="minuscul" style="margin-top:12px">Entre tota la colla: <strong>${total === 1 ? '1 pal' : `${total} pals`}</strong>${sense ? ` · ${sense === 1 ? '1 persona encara no ho ha dit' : `${sense} persones encara no ho han dit`}` : ''}</div>
     </section>` : ''}
 
     ${seccioColla()}
@@ -1403,6 +1407,7 @@ const accions = {
     toast('Eliminat');
     return true;
   },
+  'no-eliminis': () => true,
   'persona-cap': d => {
     const x = persona(d.p);
     if (x.cap && E.persones.filter(y => y.cap).length === 1) return toast('Hi ha d’haver almenys un cap de colla'), true;
