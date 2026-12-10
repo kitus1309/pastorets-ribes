@@ -1543,11 +1543,19 @@ function repinta() {
   const y = scrollY; pinta(false); scrollTo({ top: y });
 }
 
+// L'animació d'arrencada es veu almenys uns 2 segons (el logo gairebé muntat), encara que l'app ja sigui a punt.
+const ARRENCADA_MIN = 2000;
+function amagaArrencada() {
+  const falta = ARRENCADA_MIN - performance.now();
+  if (falta > 0) setTimeout(() => document.body.classList.add('llesta'), falta);
+  else document.body.classList.add('llesta');
+}
+
 function pinta(anima = true) {
   // Amb el núvol actiu, no es dibuixa res fins que hi ha les dades de la colla (mai les del prototip).
   if (window.SUPABASE_CONFIG?.url && E.origen !== 'nuvol') return;
   const p = jo();
-  document.body.classList.add('llesta');
+  amagaArrencada();
   $('#qui').innerHTML = (nuvolActiu() ? [p] : E.persones).map(x => `<option value="${x.id}" ${x.id === E.jo ? 'selected' : ''}>${esc(x.nom)}${x.cap ? ` · ${x.admin ? ETIQUETA_ADMIN.toLowerCase() : 'cap de colla'}` : ''}</option>`).join('');
   $('#xip-contingut').innerHTML = `${av(p.id, 'p')}<span class="nom">${esc(p.nom)}</span>${ic('avall')}`;
   const pend = pendents();

@@ -160,7 +160,7 @@ function escolta() {
 
 // ---------- Entrar amb el codi ----------
 function pantallaEntrada(missatge = '') {
-  document.body.classList.add('sense-sessio', 'llesta');
+  document.body.classList.add('sense-sessio'); amagaArrencada();
   $('.marca span').textContent = 'Ball de Pastorets';
   $('#vista').innerHTML = `<div class="pantalla-entrada">
       <img src="icona.svg" alt="" width="84" height="84">
@@ -254,7 +254,7 @@ async function arrencaNuvol() {
   NUVOL.persona = data.persona;
   try { await comença(); } catch {
     if (NUVOL.deCopia) return toast('Sense connexió: veus les últimes dades desades');
-    document.body.classList.add('llesta');
+    amagaArrencada();
     $('#vista').innerHTML = '<section class="carta"><p class="buit">No s\'han pogut carregar les dades. Comprova la connexió i torna-ho a provar.</p></section>';
   }
 }
