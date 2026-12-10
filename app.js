@@ -835,7 +835,7 @@ function importaColla() {
 
 function cartaInvitacio() {
   const { pid, codi } = ui.invitacio, n = nom(pid), url = enllaçInvitacio(codi);
-  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes 👇\n${url}\nObre l'enllaç i, si et demana el codi, és ${codi}. Després instal·la-la al mòbil perquè et lleguin els avisos.`;
+  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes:\n${url}\nObre l'enllaç i, si et demana el codi, posa-hi ${codi}. Després instal·la-la al mòbil perquè t'arribin els avisos.`;
   return `<section class="carta invitacio">
     <div class="seccio" style="margin:0 0 6px"><h2>Invitació per a ${esc(n)}</h2><button class="treu" data-act="tanca-invitacio" aria-label="Tanca">${ic('no')}</button></div>
     <div class="codi-gran">${codi}</div>
@@ -881,7 +881,7 @@ function seccioConnecta() {
         : `<div style="margin-top:12px">${FONTS.map(f => `<div class="fila-l" style="padding:10px 0"><span class="icona-q ${p.cap ? 'verd' : ''}">${ic(p.cap ? 'llapis' : f.icona)}</span>
           <span class="cos"><strong>${esc(f.titol)}</strong><span class="minuscul">${p.cap ? 'Pots editar-lo: els canvis es desen amb el teu compte' : 'Només lectura: el teu compte no hi té permís d’edició'}</span></span></div>`).join('')}</div>
         <p class="minuscul" style="margin:8px 0 0">L'app comprova a Google quins fulls pots editar. Al prototip ho simulem: els caps sí, la resta no.</p>`}`
-      : `<p class="sub" style="margin:0 0 14px">Connecta el teu compte de Google i els canvis que facis a l'app es desaran directament als fulls, <strong>amb el teu nom i els teus permisos</strong>. Si al full de Google hi pots editar, aquí també.</p>
+      : `<p class="sub" style="margin:0 0 14px">Connecta el teu compte de Google i els canvis que facis a l'app es desaran directament als fulls, <strong>amb el teu nom i els teus permisos</strong>. Si pots editar el full a Google, aquí també podràs.</p>
         <button class="boto-google" data-act="connecta-google"><span class="g-logo">G</span> Inicia la sessió amb Google</button>
         <p class="minuscul" style="margin:10px 2px 0">L'app només podrà tocar els fulls de la colla que triïs. Ni veu ni toca res més del teu Drive ni del teu correu.${G.actiu ? '' : ' Al prototip, l\'inici de sessió és simulat.'}</p>`}
     </section>`;
@@ -1161,7 +1161,7 @@ const accions = {
     if (L.ct >= 0) posaCel(k, r, L.ct, (ui.esp?.tel || '').trim());
     if (L.cd >= 0) posaCel(k, r, L.cd, `${t.getDate()}/${t.getMonth() + 1}/${t.getFullYear()}`);
     ui.esp = {};
-    toast(`${n} afegit a la llista d'espera`);
+    toast(`${n} ja és a la llista d'espera`);
     return true;
   },
   pals: d => { E.pals[E.jo] = Math.max(0, Math.min(MAX_PALS, (E.pals[E.jo] ?? 0) + (E.pals[E.jo] === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
