@@ -108,6 +108,60 @@ async function recordatoris() {
     const lloc = a.dades?.lloc ? ` · ${a.dades.lloc}` : "";
     enviades += await envia("Assaig d'aquí a una hora", `A les ${data.slice(11, 16)}${lloc}. Porta els pals!`, "recordatori", (persona) => !noHiSeran.has(persona));
   }
+  return enviades + await avisPals(actes || [], ara) + await avisVots(ara);
+}
+
+const DIES = ["diumenge", "dilluns", "dimarts", "dimecres", "dijous", "divendres", "dissabte"];
+const quanEs = (d: string) => `${DIES[new Date(d.slice(0, 10) + "T12:00Z").getUTCDay()]} ${+d.slice(8, 10)}/${+d.slice(5, 7)} a les ${d.slice(11, 16)}`;
+
+// Colla de la temporada actual (qui surt a la pestanya de la temporada triada).
+async function collaActual(): Promise<Set<string>> {
+  const { data } = await admin.from("registres").select("col, id, dades").in("col", ["persona", "config"]);
+  const t = (data || []).find((r) => r.col === "config" && r.id === "temporada")?.dades?.full;
+  return new Set((data || []).filter((r) => r.col === "persona" && (!t || !Array.isArray(r.dades?.temporades) || r.dades.temporades.includes(t))).map((r) => r.id));
+}
+
+// El dia abans de cada assaig (24 hores abans), si no arriben prou pals, avisa només els caps.
+async function avisPals(actes: { id: string; dades: Record<string, unknown> }[], ara: number) {
+  let enviades = 0;
+  for (const a of actes) {
+    const data = a.dades?.data as string | undefined;
+    if (!data || a.dades?.teLlista || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data)) continue;
+    const falta = horaCatalunyaAUtc(data) - ara;
+    if (falta <= 0 || falta > 24 * 60 * 60 * 1000) continue;
+    const { error } = await admin.from("recordatoris").insert({ acte: `pals:${a.id}`, data });
+    if (error) continue;
+    const cal = typeof a.dades?.pals === "number" ? a.dades.pals as number : 8;
+    const { data: regs } = await admin.from("registres").select("col, id, persona, dades").in("col", ["pal", "persona"]);
+    const { data: resps } = await admin.from("registres").select("persona, dades").eq("col", "resposta").like("id", `${a.id}|%`);
+    const pals = new Map((regs || []).filter((r) => r.col === "pal").map((r) => [r.persona, Number(r.dades?.v) || 0]));
+    const noms = new Map((regs || []).filter((r) => r.col === "persona").map((r) => [r.id, String(r.dades?.nom || "")]));
+    const resp = resps || [];
+    const hi = resp.filter((r) => r.dades?.v?.v === "si").reduce((t, r) => t + (pals.get(r.persona) || 0), 0);
+    if (hi >= cal) continue;
+    const noAmbPals = resp.filter((r) => r.dades?.v?.v === "no" && (pals.get(r.persona) || 0) > 0).map((r) => `${noms.get(r.persona)} (${pals.get(r.persona)})`);
+    const text = `Assaig de ${quanEs(data)}: n'arriben ${hi} de ${cal}.${noAmbPals.length ? ` No hi seran i en tenen: ${noAmbPals.join(", ")}.` : ""}`;
+    enviades += await envia(`Falten ${cal - hi} pals per a demà`, text, "pals", (_persona, p) => p.cap && !p.prefs.modePastoret);
+  }
+  return enviades;
+}
+
+// El dia abans que s'acabi el termini d'una enquesta oberta, avisa qui de la colla encara no ha votat.
+async function avisVots(ara: number) {
+  const { data: enqs } = await admin.from("registres").select("id, dades").eq("col", "enquesta");
+  let enviades = 0;
+  for (const e of enqs || []) {
+    const fins = e.dades?.fins as string | undefined;
+    if (e.dades?.tancada || !fins || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(fins)) continue;
+    const falta = horaCatalunyaAUtc(fins) - ara;
+    if (falta <= 0 || falta > 24 * 60 * 60 * 1000) continue;
+    const { error } = await admin.from("recordatoris").insert({ acte: `vot:${e.id}`, data: fins });
+    if (error) continue;
+    const { data: vots } = await admin.from("registres").select("persona").eq("col", "vot").like("id", `${e.id}|%`);
+    const han = new Set((vots || []).map((v) => v.persona));
+    const colla = await collaActual();
+    enviades += await envia("Falta el teu vot", `“${e.dades?.titol}”: es pot votar fins ${quanEs(fins)}.`, "enquesta", (persona) => colla.has(persona) && !han.has(persona));
+  }
   return enviades;
 }
 

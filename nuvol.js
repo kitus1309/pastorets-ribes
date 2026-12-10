@@ -43,6 +43,7 @@ function esclata(E) {
   Object.entries(E.pals || {}).forEach(([pid, n]) => { if (n) posa('pal', pid, { v: n }, pid); });
   Object.entries(E.prefs || {}).forEach(([pid, v]) => posa('prefs', pid, v, pid));
   Object.entries(E.justificacions || {}).forEach(([k, estat]) => posa('justificacio', k, { estat }));
+  (E.faltes || []).forEach(f => { const { id, ...d } = f; posa('falta', id, d); });
   posa('config', 'funcions', E.funcions);
   posa('config', 'fonts', FONTS);
   posa('config', 'docs', DOCS);
@@ -79,6 +80,7 @@ function ajunta(regs, local) {
     ...Object.fromEntries(CAMPS_LOCALS.map(k => [k, local[k] || {}])),
     jo: NUVOL.persona, origen: 'nuvol',
     persones, actes, enquestes, quotes, pals, prefs, justificacions,
+    faltes: de('falta').map(r => ({ id: r.id, ...r.dades })),
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
     temporada: cfg('temporada')?.full,

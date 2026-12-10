@@ -103,7 +103,7 @@ function dadesInicials() {
       { id: 'q1', titol: 'Quota de Sant Pere 2026', import: 10, estat: Object.fromEntries([1, 2, 3, 5, 7, 8, 9, 11, 12].map(i => ['p' + i, 'confirmat'])) },
       { id: 'q2', titol: 'Sopar de pizzes', import: 5, qui: ['p0', 'p1', 'p3', 'p5', 'p7', 'p8', 'p10', 'p12'], estat: { p1: 'confirmat', p3: 'pendent', p7: 'confirmat', p8: 'confirmat', p10: 'pendent' } }
     ],
-    funcions: { enquestes: true, quotes: true, pals: true, avisos: true }, prefs: {}, justificacions: {},
+    funcions: { enquestes: true, quotes: true, pals: true, avisos: true }, prefs: {}, justificacions: {}, faltes: [],
     edicions: {},
     filesNoves: {},
     pals: { p1: 1, p3: 2, p4: 1, p7: 1, p8: 2, p10: 1, p11: 1, p13: 1 }
@@ -111,7 +111,7 @@ function dadesInicials() {
 }
 
 let E = carrega();
-const formBuit = () => ({ titol: '', lloc: 'Local de la colla', multi: true, opcions: [{ t: 'hora', v: '' }, { t: 'hora', v: '' }, { t: 'text', v: 'No puc' }] });
+const formBuit = () => ({ titol: '', lloc: 'Local de la colla', fins: '', multi: true, opcions: [{ t: 'hora', v: '' }, { t: 'hora', v: '' }, { t: 'text', v: 'No puc' }] });
 const quotaBuida = () => ({ titol: '', import: '10', tots: true, qui: [] });
 const mesActual = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
 const ui = { vista: 'inici', pestanya: 'llista', acte: null, dia: null, mes: mesActual(), qObertes: new Set(), form: formBuit(), avis: '', quota: quotaBuida(), formObert: false };
@@ -151,6 +151,18 @@ const nom = id => persona(id)?.nom ?? '?';
 const avui0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const passats = () => E.actes.filter(a => a.llista && (!a.temporada || a.temporada === temporadaActual())).sort((a, b) => a.data.localeCompare(b.data));
 const propers = () => E.actes.filter(a => !a.llista && new Date(a.data) >= avui0()).sort((a, b) => a.data.localeCompare(b.data));
+// Data i hora locals en format de camp (AAAA-MM-DDTHH:MM).
+const dataLocal = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+// Termini per votar si el cap no en posa cap: el divendres abans del primer dia proposat, a les 23:59.
+// Si ja ha passat (o no hi ha cap dia), tres dies des d'ara, i mai després del primer dia proposat.
+function finsPerDefecte(primer) {
+  const tres = dataLocal(new Date(Date.now() + 3 * 864e5));
+  if (!primer) return tres;
+  const d = new Date(primer.slice(0, 10) + 'T23:59');
+  do d.setDate(d.getDate() - 1); while (d.getDay() !== 5);
+  if (d > new Date()) return dataLocal(d);
+  return primer < tres ? primer : tres;
+}
 const etiquetaOpcio = o => o.data ? diaHora(o.data) : o.text;
 
 // Els assajos amb el valor null (lesió, Erasmus…) no compten.
@@ -222,6 +234,7 @@ const TIPUS_NOTIF = [
   ['pagat', 'Algú diu que ha pagat'],
   ['justificacio', 'Algú demana justificar una falta'],
   ['avis', 'Avisos dels altres caps'],
+  ['pals', "Falten pals per a l'assaig de l'endemà"],
   ['enquesta', 'Enquestes noves i resultats'],
   ['assaig', 'Assajos fixats'],
   ['pagament', 'Pagaments nous'],
@@ -277,6 +290,13 @@ function heroiActe(a) {
         <span>És una falta justificada (lesió, Erasmus…). Un cap l'ha d'aprovar.</span></label>
       ${ui.justFins !== undefined ? `<label class="just-fins"><span>Fins a quin dia? (si en són uns quants)</span><input type="date" id="just-fins" value="${esc(ui.justFins)}" min="${a.data.slice(0, 10)}"></label>` : ''}`}` : ''}
     <div class="heroi-peu"><span>${pila(venen, 5)} </span><span><strong>${venen.length}</strong> hi seran · <strong>${noVenen.length}</strong> no ${fun('pals') ? ` · <strong>${venen.reduce((t, id) => t + (E.pals[id] || 0), 0)}</strong> pals` : ''}</span></div>
+    ${jo().cap && fun('pals') ? (() => {
+      // Només els caps: pals que calen per a aquest assaig i qui en té però no hi serà.
+      const cal = a.pals ?? PALS_PER_DEFECTE, hi = palsQueArriben(a), falta = cal - hi;
+      const noVenenAmbPals = noVenen.map(([id]) => id).filter(id => E.pals[id] > 0);
+      return `<div class="heroi-pals ${falta > 0 ? 'falten' : ''}">${ic('pal')} ${falta > 0 ? `Falten <strong>${falta}</strong> pals: n'arriben ${hi} de ${cal}.` : `Pals: n'arriben ${hi} de ${cal}. N'hi ha prou.`}
+        ${falta > 0 && noVenenAmbPals.length ? `<span>No hi seran i en tenen: ${noVenenAmbPals.map(id => `${esc(nom(id))} (${E.pals[id]})`).join(', ')}.</span>` : ''}</div>`;
+    })() : ''}
   </section>`;
 }
 
@@ -323,7 +343,7 @@ function vistaInici() {
   return `
     <div class="salutacio"><h1>${salutacio()}, ${esc(p.nom)}</h1><p>${maj(new Date().toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}${p.cap ? ` · <span class="xip or">${p.admin ? ETIQUETA_ADMIN : 'Cap de colla'}</span>` : ''}</p></div>
     ${cartaPrimersPassos()}
-    ${p.cap ? cartaJustificacions() + cartaPendentsFull() : ''}
+    ${p.cap ? cartaJustificacions() + cartaFaltesPerRevisar() + cartaPendentsFull() : ''}
     ${prop ? heroiActe(prop) : `<section class="heroi">
       <span class="etiq">Proper assaig</span>
       <div class="heroi-cap"><div class="calendari"><div class="mes">?</div><div class="num">–</div></div>
@@ -337,8 +357,9 @@ function vistaInici() {
 
     <div class="seccio"><h2>La teva assistència</h2><button class="enllac" data-act="vista" data-v="assistencia">Detall</button></div>
     <section class="carta resum-assist">${anell(pct)}
-      <div><h3>${pct !== null && pct < MINIM ? 'Per sota del mínim' : 'Pots sortir per la festa major'}</h3>
-      <div class="sub">${comptats(p.id).filter(a => a.llista[p.id]).length} de ${comptats(p.id).length} assajos. Cal un ${MINIM} % (la ratlla fosca).</div></div>
+      <div><h3>${pct !== null && pct < MINIM ? 'Per sota del mínim' : fun('faltes') && resumFaltes(p.id).fora ? 'Massa faltes' : 'Pots sortir per la festa major'}</h3>
+      <div class="sub">${comptats(p.id).filter(a => a.llista[p.id]).length} de ${comptats(p.id).length} assajos. Cal un ${MINIM} % (la ratlla fosca).</div>
+      ${fun('faltes') ? (() => { const rf = resumFaltes(p.id); return `<div class="sub" style="margin-top:6px">${rf.lleus || rf.greus ? `Faltes: ${textFaltes(rf)}.${rf.fora ? ' <strong class="text-vermell">Amb aquestes faltes no pots sortir per la festa major.</strong>' : ''}` : 'Cap falta. 👏'}</div>`; })() : ''}</div>
     </section>
 
     ${fun('avisos') ? `<div class="seccio"><h2>Avisos</h2></div>
@@ -380,6 +401,17 @@ function cartaEnquesta(v) {
       <span class="minuscul">${ic('persones')} Han votat ${total} de ${E.persones.length}</span>
       ${p.cap ? `<span class="fila" style="gap:4px">${!v.tancada ? `<button class="boto petit fantasma" data-act="tanca" data-v="${v.id}">Tanca</button>` : ''}${botoElimina('enquesta', v.id)}</span>` : ''}
     </div>
+    ${p.cap && !v.tancada ? (() => {
+      // Els caps veuen qui de la colla d'aquesta temporada encara no ha votat, i els poden avisar.
+      const han = new Set(v.opcions.flatMap(o => o.vots));
+      const falten = [...E.persones].sort(ordreColla).filter(x => !han.has(x.id));
+      if (!falten.length) return `<p class="minuscul" style="margin:8px 0 0">${ic('ok')} Ja ha votat tothom.</p>`;
+      return `<details class="historial" style="margin-top:10px" data-qdet="nv${v.id}" ${ui.qObertes.has('nv' + v.id) ? 'open' : ''}>
+        <summary><span>Falten per votar (${falten.length})</span>${ic('avall')}</summary>
+        <div class="xips-tria" style="margin:8px 0 10px">${falten.map(x => `<span class="xip-tria">${av(x.id, 'p')}${esc(x.nom)}</span>`).join('')}</div>
+        <button class="boto petit sec" data-act="avisa-enquesta" data-v="${v.id}">${ic('envia')} Avisa'ls</button>
+      </details>`;
+    })() : ''}
     ${guanyadora ? `<p class="resultat"><strong>Resultat:</strong> ${esc(etiquetaOpcio(guanyadora))}</p>` : ''}
   </section>`;
 }
@@ -402,6 +434,8 @@ function formulariEnquesta() {
       <button class="boto petit sec" data-act="afegeix-opcio" data-t="text">${ic('text')} Afegeix text</button>
     </div>
     ${f.opcions.some(o => o.t === 'hora') ? `<label class="camp"><span>Lloc de l'assaig</span><input class="entrada" type="text" data-f="lloc" value="${esc(f.lloc)}"></label>` : ''}
+    <label class="camp"><span>Es pot votar fins a</span><input class="entrada" type="datetime-local" data-f="fins" value="${esc(f.fins)}"></label>
+    <p class="minuscul" style="margin:-6px 0 12px">Si ho deixes buit: el divendres abans del primer dia, a les 23:59. El dia abans, l'app avisa qui encara no ha votat.</p>
     <label class="interruptor">Es poden triar diverses opcions<input type="checkbox" data-f="multi" ${f.multi ? 'checked' : ''}></label>
     <div class="fila"><button class="boto fantasma" data-act="tanca-form">Cancel·la</button><button class="boto" style="flex:1" data-act="crea-enquesta">${ic('envia')} Publica i avisa</button></div>
   </section>`;
@@ -411,10 +445,12 @@ function formulariEnquesta() {
 function formulariAssaig() {
   const f = ui.nouAssaig;
   if (!f) return `<button class="boto ample sec" data-act="obre-assaig" style="margin-bottom:12px">${ic('mes1')} Nou assaig</button>`;
+  const camps = fun('pals') ? `<label class="camp"><span>Pals necessaris</span><input class="entrada" type="number" min="0" max="40" inputmode="numeric" data-na="pals" value="${esc(f.pals)}"></label>` : '';
   return `<section class="carta">
     <h3 style="margin-bottom:14px">Nou assaig</h3>
     <label class="camp"><span>Dia i hora</span><input class="entrada" type="datetime-local" data-na="data" value="${esc(f.data)}"></label>
     <label class="camp"><span>Lloc</span><input class="entrada" type="text" data-na="lloc" value="${esc(f.lloc)}"></label>
+    ${camps}
     <label class="interruptor">Avisa tota la colla<input type="checkbox" data-na="avisa" ${f.avisa ? 'checked' : ''}></label>
     <div class="fila"><button class="boto fantasma" data-act="tanca-assaig">Cancel·la</button><button class="boto" style="flex:1" data-act="crea-assaig">${ic('ok')} Fixa l'assaig</button></div>
   </section>`;
@@ -499,11 +535,12 @@ function passaLlista() {
   if (!a) {
     detall = ui.dia ? `<section class="carta" style="text-align:center">
       <p class="sub" style="margin:0 0 12px">${esc(dia(ui.dia + 'T12:00'))}: no hi ha cap assaig.</p>
-      ${(() => { const c = (ui.calAssaig ||= { hora: '20:00', lloc: 'Local de la colla', avisa: true }), futur = ui.dia >= new Date().toISOString().slice(0, 10);
+      ${(() => { const c = (ui.calAssaig ||= { hora: '20:00', lloc: 'Local de la colla', pals: PALS_PER_DEFECTE, avisa: true }), futur = ui.dia >= new Date().toISOString().slice(0, 10);
         return `<div style="text-align:left">
         <div class="fila" style="gap:10px;margin-bottom:10px">
           <label class="camp" style="flex:0 0 120px;margin:0"><span>Hora</span><input class="entrada" type="time" data-ca="hora" value="${esc(c.hora)}"></label>
           <label class="camp" style="flex:1;min-width:0;margin:0"><span>Lloc</span><input class="entrada" type="text" data-ca="lloc" value="${esc(c.lloc)}"></label></div>
+        ${futur && fun('pals') ? `<label class="camp"><span>Pals necessaris</span><input class="entrada" type="number" min="0" max="40" inputmode="numeric" data-ca="pals" value="${esc(c.pals)}"></label>` : ''}
         ${futur ? `<label class="interruptor">Avisa tota la colla<input type="checkbox" data-ca="avisa" ${c.avisa ? 'checked' : ''}></label>` : ''}</div>`; })()}
       <button class="boto sec" data-act="nou-acte">${ic('mes1')} Afegeix un assaig aquest dia</button></section>` : '';
   } else {
@@ -543,9 +580,10 @@ function rankingColla() {
       <div style="flex:1"><h3>${sota} per sota del ${MINIM} %</h3><div class="minuscul">Comptats ${passats().length} assajos</div></div>
       ${sota ? `<button class="boto petit" data-act="avisa-sota">Avisa'ls</button>` : ''}</section>
     <div class="cerca">${ic('cerca')}<input type="search" placeholder="Busca algú…" data-cerca aria-label="Busca algú"></div>
-    <div class="files">${r.map(x => `<div class="fila-l" data-nom="${esc(x.nom.toLowerCase())}">${av(x.id)}
-      <span class="cos"><strong>${esc(x.nom)} ${rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</strong>${barraP(x.pct)}</span>
-      <span class="pct ${x.pct !== null && x.pct < MINIM ? 'baix' : ''}">${x.pct ?? '–'} %</span></div>`).join('')}</div>`;
+    <div class="files">${r.map(x => { const rf = fun('faltes') ? resumFaltes(x.id) : null;
+      return `<button class="fila-l" data-act="fitxa" data-p="${x.id}" data-nom="${esc(x.nom.toLowerCase())}">${av(x.id)}
+      <span class="cos"><strong>${esc(x.nom)} ${rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</strong>${barraP(x.pct)}${rf && (rf.lleus || rf.greus) ? `<span class="minuscul ${rf.fora ? 'text-vermell' : ''}">Faltes: ${textFaltes(rf)}</span>` : ''}</span>
+      <span class="pct ${x.pct !== null && x.pct < MINIM ? 'baix' : ''}">${x.pct ?? '–'} %</span>${ic('chev', 'chev')}</button>`; }).join('')}</div>`;
 }
 
 const obligats = q => (q.qui || E.persones.map(p => p.id)).filter(id => persona(id));
@@ -1146,6 +1184,126 @@ function cartaJustificacions() {
     }).join('')}</section>`;
 }
 
+// ---------- Faltes (gomets) ----------
+// 3 lleus = 1 greu; 4 greus = no surt per la festa major (proposta del reglament, 26/11).
+// L'app proposa faltes soles i un cap les confirma (lleu o greu) o les descarta:
+//  · qui no va venir a un assaig sense haver dit «no hi seré» (ni tenir-ho justificat);
+//  · qui no va votar una enquesta abans del termini.
+// Només compta el que passa des que hi ha l'app (FALTES_DES).
+const FALTES_DES = '2026-12-11';
+const LLEUS_PER_GREU = 3, GREUS_FORA = 4;
+const faltesDe = pid => (E.faltes || []).filter(f => f.persona === pid && f.estat === 'confirmada');
+function resumFaltes(pid) {
+  const fs = faltesDe(pid), lleus = fs.filter(f => f.tipus === 'lleu').length, greus = fs.filter(f => f.tipus === 'greu').length;
+  const total = greus + Math.floor(lleus / LLEUS_PER_GREU);
+  return { lleus, greus, total, fora: total >= GREUS_FORA };
+}
+const textFaltes = r => `${r.lleus} ${r.lleus === 1 ? 'lleu' : 'lleus'} · ${r.greus} ${r.greus === 1 ? 'greu' : 'greus'}${r.lleus >= LLEUS_PER_GREU ? ` (comptant les lleus, ${r.total} ${r.total === 1 ? 'greu' : 'greus'})` : ''}`;
+function faltesProposades(pid = null) {
+  if (!fun('faltes')) return [];
+  const ja = new Set((E.faltes || []).map(f => f.clau).filter(Boolean));
+  const qui = pid ? E.persones.filter(x => x.id === pid) : E.persones;
+  const out = [];
+  passats().filter(a => a.data.slice(0, 10) >= FALTES_DES).forEach(a => qui.forEach(x => {
+    if (a.llista[x.id] !== false || a.resposta[x.id]?.v === 'no' || periodeJust(a.id, x.id)) return;
+    const clau = `abs|${a.id}|${x.id}`;
+    if (!ja.has(clau)) out.push({ clau, persona: x.id, tipus: 'lleu', data: a.data.slice(0, 10), motiu: `No va venir a l'assaig del ${diaCurt(a.data.slice(0, 10))} sense avisar` });
+  }));
+  if (fun('enquestes')) E.enquestes.filter(v => v.temporada === temporadaActual() && v.fins && v.fins.slice(0, 10) >= FALTES_DES && new Date(v.fins) < new Date()).forEach(v => {
+    const han = new Set(v.opcions.flatMap(o => o.vots));
+    qui.filter(x => !han.has(x.id)).forEach(x => {
+      const clau = `vot|${v.id}|${x.id}`;
+      if (!ja.has(clau)) out.push({ clau, persona: x.id, tipus: 'lleu', data: v.fins.slice(0, 10), motiu: `No va votar “${v.titol}” abans del termini` });
+    });
+  });
+  return out;
+}
+const filaProposta = f => `<div class="fila-l" style="padding:10px 0;align-items:flex-start">${av(f.persona)}<span class="cos"><strong>${esc(nom(f.persona))}</strong>
+  <span class="minuscul">${esc(f.motiu)}</span>
+  <span class="fila" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="boto petit" data-act="falta-posa" data-k="${esc(f.clau)}" data-t="lleu">Lleu</button>
+  <button class="boto petit perill" data-act="falta-posa" data-k="${esc(f.clau)}" data-t="greu">Greu</button>
+  <button class="boto petit fantasma" data-act="falta-posa" data-k="${esc(f.clau)}" data-t="descarta">No és falta</button></span></span></div>`;
+function cartaFaltesPerRevisar() {
+  const ps = faltesProposades();
+  if (!ps.length) return '';
+  return `<section class="carta destacada"><h3 style="margin:0 0 4px">Faltes per revisar (${ps.length})</h3>
+    <p class="minuscul" style="margin:0 0 10px">L'app les ha trobat sola. Tria si és lleu o greu, o si no ho és. ${LLEUS_PER_GREU} lleus fan 1 greu; amb ${GREUS_FORA} greus no es pot sortir per la festa major.</p>
+    ${ps.map(filaProposta).join('')}</section>`;
+}
+
+// ---------- Fitxa d'un membre (només caps) ----------
+function vistaFitxa() {
+  const x = persona(ui.fitxa);
+  if (!x) { ui.vista = ui.fitxaDe || 'mes'; return ui.vista === 'assistencia' ? vistaAssistencia() : vistaMes(); }
+  const ps = comptats(x.id), pct = percentatge(x.id), rf = resumFaltes(x.id);
+  const temporades = Array.isArray(x.temporades) ? x.temporades : [];
+  const llistaAssajos = passats().slice().reverse().map(a => {
+    const v = a.llista[x.id], pj = periodeJust(a.id, x.id);
+    const [cls, txt] = v === true ? ['verd', 'Hi va ser'] : v === false ? ['vermell', a.resposta[x.id]?.v === 'no' ? 'No hi va ser (ho va avisar)' : 'No hi va ser'] : v === 'just' ? ['or', `Justificat${a.llistaText?.[x.id] ? `: ${a.llistaText[x.id]}` : ''}`] : ['', pj ? 'Justificat' : 'Sense dada'];
+    return `<div class="fila-l" style="padding:8px 0"><span class="cos"><strong>${esc(diaHora(a.data))}</strong></span><span class="xip ${cls}">${esc(txt)}</span></div>`;
+  }).join('');
+  const futurs = propers().map(a => { const r = a.resposta[x.id] || (periodeJust(a.id, x.id) ? { v: 'no', motiu: 'Justificat' } : null);
+    return `<div class="fila-l" style="padding:8px 0"><span class="cos"><strong>${esc(diaHora(a.data))}</strong>${r?.motiu ? `<span class="minuscul">${esc(r.motiu)}</span>` : ''}</span>
+      <span class="xip ${r ? (r.v === 'si' ? 'verd' : 'vermell') : 'or'}">${r ? (r.v === 'si' ? 'Hi serà' : 'No hi serà') : 'No ha respost'}</span></div>`; }).join('');
+  const justs = E.actes.filter(a => a.resposta[x.id]?.justifica).map(a => {
+    const rr = a.resposta[x.id], ini = a.data.slice(0, 10), fi = rr.fins && rr.fins > ini ? rr.fins : ini, estat = E.justificacions[`${a.id}|${x.id}`] || 'pendent';
+    return `<div class="fila-l" style="padding:8px 0"><span class="cos"><strong>${esc(rr.motiu || 'Sense motiu')}</strong><span class="minuscul">${esc(maj(textPeriode({ ini, fi })))}</span></span>
+      <span class="xip ${estat === 'aprovada' ? 'verd' : estat === 'rebutjada' ? 'vermell' : 'or'}">${estat === 'aprovada' ? 'Aprovada' : estat === 'rebutjada' ? 'Rebutjada' : 'Per aprovar'}</span></div>`; }).join('');
+  const quotes = fun('quotes') ? E.quotes.filter(q => temporadaQuota(q) === temporadaActual() && obligats(q).includes(x.id)).map(q => { const e = q.estat[x.id];
+    return `<div class="fila-l" style="padding:8px 0"><span class="cos"><strong>${esc(q.titol)}</strong><span class="minuscul">${euros(q.import)}</span></span>
+      <span class="xip ${e === 'confirmat' ? 'verd' : e ? 'or' : 'vermell'}">${e === 'confirmat' ? 'Pagat' : e ? 'Diu que ha pagat' : 'Pendent'}</span></div>`; }).join('') : '';
+  const deutes = fun('quotes') ? E.quotes.filter(q => temporadaQuota(q) !== temporadaActual() && !completa(q) && obligats(q).includes(x.id) && q.estat[x.id] !== 'confirmat') : [];
+  const enqObertes = fun('enquestes') ? E.enquestes.filter(v => !v.tancada) : [];
+  const confirmades = (E.faltes || []).filter(f => f.persona === x.id && f.estat === 'confirmada').sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+  const proposades = faltesProposades(x.id);
+  const nf = ui.novaFalta || { tipus: 'lleu', motiu: '' };
+  const seccio = (t, cos, extra = '') => `<div class="seccio"><h2>${t}</h2>${extra}</div>${cos}`;
+  return `<div class="cap-full"><button class="boto petit fantasma" data-act="tanca-fitxa">${ic('chev', 'gira')} Tornar</button></div>
+    <section class="carta fitxa-cap">${av(x.id, 'g')}<div class="cos">${ui.editaPersona === x.id ? `<div class="motiu" style="margin:0 0 6px"><input type="text" data-pnom value="${esc(x.nom)}" aria-label="Nom"><button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
+      : `<h1>${esc(x.nom)} ${rol(x) ? `<span class="xip or">${rol(x)}</span>` : ''}</h1>`}
+      ${temporades.length ? `<p class="minuscul">Temporades: ${esc(temporades.join(', '))}</p>` : ''}${estatMobil(x.id)}</div></section>
+
+    ${seccio('Assistència', `<section class="carta resum-assist">${anell(pct)}<div><h3>${ps.filter(a => a.llista[x.id]).length} de ${ps.length} assajos</h3>
+      <div class="sub">${pct === null ? 'Encara no hi ha cap assaig comptat.' : pct < MINIM ? `Per sota del ${MINIM} %: ara no podria sortir per la festa major.` : `Per sobre del ${MINIM} %.`}</div></div></section>
+      ${llistaAssajos ? `<details class="historial" data-qdet="fa${x.id}" ${ui.qObertes.has('fa' + x.id) ? 'open' : ''}><summary><span>Assaig per assaig (${passats().length})</span>${ic('avall')}</summary><section class="carta">${llistaAssajos}</section></details>` : ''}`)}
+
+    ${futurs ? seccio('Propers assajos', `<section class="carta">${futurs}</section>`) : ''}
+
+    ${fun('faltes') ? seccio('Faltes', `<section class="carta">
+      <div class="fila" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>${textFaltes(rf)}</strong>
+        ${rf.fora ? '<span class="xip vermell">No pot sortir per la festa major</span>' : rf.total ? `<span class="xip or">Li ${GREUS_FORA - rf.total === 1 ? 'queda 1 greu' : `queden ${GREUS_FORA - rf.total} greus`} de marge</span>` : '<span class="xip verd">Cap falta</span>'}</div>
+      ${confirmades.map(f => `<div class="fila-l" style="padding:8px 0"><span class="xip ${f.tipus === 'greu' ? 'vermell' : 'or'}">${f.tipus === 'greu' ? 'Greu' : 'Lleu'}</span>
+        <span class="cos"><strong>${esc(f.motiu)}</strong><span class="minuscul">${f.data ? esc(diaCurt(f.data)) : ''}${f.de ? ` · posada per ${esc(nom(f.de))}` : ''}</span></span>
+        ${ui.confirma === 'falta:' + f.id ? `<span class="confirma-elim"><button class="boto petit perill segur" data-act="falta-treu" data-id="${f.id}">Treu-la</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span>`
+          : `<button class="treu" data-act="falta-treu" data-id="${f.id}" aria-label="Treu aquesta falta">${ic('paperera')}</button>`}</div>`).join('')}
+      ${proposades.length ? `<p class="minuscul" style="margin:12px 0 0"><strong>Per revisar</strong></p>${proposades.map(filaProposta).join('')}` : ''}
+      <div class="nova-falta"><div class="xips-tria" role="group" aria-label="Tipus de falta">
+        <button class="xip-tria ${nf.tipus === 'lleu' ? 'on' : ''}" data-act="falta-tipus" data-t="lleu">Lleu</button><button class="xip-tria ${nf.tipus === 'greu' ? 'on' : ''}" data-act="falta-tipus" data-t="greu">Greu</button></div>
+        <div class="motiu"><input type="text" placeholder="Motiu: no va avisar, va marxar abans…" value="${esc(nf.motiu)}" data-nova-falta aria-label="Motiu de la falta">
+        <button class="boto petit" data-act="falta-afegeix" data-p="${x.id}">${ic('mes1')} Posa-la</button></div></div>
+    </section>`) : ''}
+
+    ${justs ? seccio('Justificacions', `<section class="carta">${justs}</section>`) : ''}
+
+    ${fun('pals') ? seccio('Pals', `<section class="carta fila" style="justify-content:space-between">
+      <span>${palsDe(x.id)}</span><span class="fila" style="gap:6px"><button class="boto petit fantasma" data-act="pals-de" data-p="${x.id}" data-d="-1" aria-label="Un pal menys">−</button>
+      <strong style="min-width:1.5em;text-align:center">${E.pals[x.id] ?? '?'}</strong><button class="boto petit fantasma" data-act="pals-de" data-p="${x.id}" data-d="1" aria-label="Un pal més">+</button></span></section>`) : ''}
+
+    ${quotes || deutes.length ? seccio('Quotes', `<section class="carta">${quotes || '<p class="buit">Aquesta temporada no li toca cap quota.</p>'}
+      ${deutes.length ? `<p class="minuscul" style="margin:10px 0 0">Pendent d'altres temporades: ${deutes.map(q => esc(q.titol)).join(', ')}</p>` : ''}</section>`) : ''}
+
+    ${enqObertes.length ? seccio('Enquestes obertes', `<section class="carta">${enqObertes.map(v => { const ha = v.opcions.some(o => o.vots.includes(x.id));
+      return `<div class="fila-l" style="padding:8px 0"><span class="cos"><strong>${esc(v.titol)}</strong></span><span class="xip ${ha ? 'verd' : 'or'}">${ha ? 'Ha votat' : 'No ha votat'}</span></div>`; }).join('')}</section>`) : ''}
+
+    ${seccio('Accions', `<section class="carta fila" style="gap:8px;flex-wrap:wrap">
+      ${nuvolActiu() ? `<button class="boto petit sec" data-act="convida" data-p="${x.id}">${ic('envia')} Envia-li la invitació</button>` : ''}
+      ${!esDev(x) ? `<button class="boto petit sec" data-act="persona-cap" data-p="${x.id}">${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}</button>` : ''}
+      <button class="boto petit fantasma" data-act="persona-edita" data-p="${x.id}">${ic('llapis')} Canvia el nom</button>
+      ${ui.confirma === 'persona:' + x.id ? `<button class="boto petit perill segur" data-act="elimina" data-t="persona" data-id="${x.id}">Sí, treu de la colla</button><button class="boto petit fantasma" data-act="no-eliminis">No</button>`
+        : `<button class="boto petit perill" data-act="elimina" data-t="persona" data-id="${x.id}">${ic('paperera')} Treu de la colla</button>`}
+    </section>${ui.invitacio?.pid === x.id ? cartaInvitacio() : ''}`)}`;
+}
+
 // ---------- Temporades (pestanyes del full d'assistència) ----------
 function cartaTemporades() {
   const ara = temporadaActual();
@@ -1253,7 +1411,7 @@ function seccioColla() {
       : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l fila-membre">${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>
+      : `<div class="fila-l fila-membre">${cap ? `<button class="obre-fitxa" data-act="fitxa" data-p="${x.id}" aria-label="Fitxa de ${esc(x.nom)}">` : ''}${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>${cap ? '</button>' : ''}
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap && esDev(x) ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !esDev(x) ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
 ` : ''}${cap ? `<button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
@@ -1304,9 +1462,12 @@ function seccioConnecta() {
   return `<div class="seccio" id="connecta"><h2>El teu compte de Google</h2><span class="xip ${c ? 'verd' : 'or'}">${c ? 'Connectat' : 'Sense connectar'}</span></div>${cos}`;
 }
 
-const FUNCIONS = [['enquestes', 'Enquestes', 'vot'], ['quotes', 'Quotes i pagaments', 'euro'], ['pals', 'Pals', 'pal'], ['avisos', 'Avisos', 'campana']];
+const FUNCIONS = [['enquestes', 'Enquestes', 'vot'], ['quotes', 'Quotes i pagaments', 'euro'], ['pals', 'Pals', 'pal'], ['avisos', 'Avisos', 'campana'], ['faltes', 'Faltes (gomets)', 'justifica']];
 
 const MAX_PALS = 5;
+const PALS_PER_DEFECTE = 8; // pals que calen per assajar (p. ex. la bota caminada), si el cap no diu el contrari
+const palsNum = v => { const n = parseInt(v, 10); return isNaN(n) ? PALS_PER_DEFECTE : Math.max(0, Math.min(40, n)); };
+const palsQueArriben = a => Object.entries(a.resposta).filter(([, r]) => r.v === 'si').reduce((t, [id]) => t + (E.pals[id] || 0), 0);
 
 function vistaMes() {
   const p = jo();
@@ -1396,7 +1557,7 @@ function pinta(anima = true) {
     return `<button class="${ui.vista === k || (k === 'mes' && ui.vista === 'full') ? 'actiu' : ''}" data-act="vista" data-v="${k}" aria-label="${t}">${ic(k)}${t}${punt ? '<span class="punt"></span>' : ''}</button>`;
   }).join('');
   if (ui.vista === 'quotes' && !fun('quotes')) ui.vista = 'inici';
-  const vistes = { inici: vistaInici, assajos: vistaAssajos, assistencia: vistaAssistencia, quotes: vistaQuotes, mes: vistaMes, full: vistaFull };
+  const vistes = { inici: vistaInici, assajos: vistaAssajos, assistencia: vistaAssistencia, quotes: vistaQuotes, mes: vistaMes, full: vistaFull, fitxa: vistaFitxa };
   const tw = $('.taula-wrap'), sx = tw?.scrollLeft, sy = tw?.scrollTop;
   $('#vista').innerHTML = `<div class="${anima ? 'vista' : ''}">${vistes[ui.vista]()}</div>`;
   const tw2 = $('.taula-wrap');
@@ -1504,7 +1665,7 @@ const accions = {
     v.tancada = true; v.guanyadora = o.id;
     let text;
     if (o.data) {
-      const acte = { id: uid(), data: o.data, lloc: v.lloc || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
+      const acte = { id: uid(), data: o.data, lloc: v.lloc || 'Local de la colla', pals: PALS_PER_DEFECTE, temporada: temporadaActual(), resposta: {}, llista: null };
       o.vots.forEach(pid => acte.resposta[pid] = { v: 'si', motiu: '' });
       // Qui va votar «No puc» (i no l'opció guanyadora) queda apuntat amb «No hi seré».
       v.opcions.filter(x => x.text && /^\s*no\s+(puc|podr)/i.test(x.text)).forEach(x => x.vots.forEach(pid => {
@@ -1524,14 +1685,49 @@ const accions = {
   'tanca-form': () => { ui.formObert = false; ui.form = formBuit(); return true; },
   'afegeix-opcio': d => { ui.form.opcions.push({ t: d.t, v: '' }); return true; },
   'treu-opcio': d => { ui.form.opcions.splice(+d.i, 1); return true; },
-  'obre-assaig': () => { ui.nouAssaig = { data: '', lloc: 'Local de la colla', avisa: true }; return true; },
+  fitxa: d => { if (!jo().cap) return false; ui.fitxaDe = ui.vista === 'fitxa' ? ui.fitxaDe : ui.vista; ui.fitxa = d.p; ui.vista = 'fitxa'; ui.confirma = null; ui.editaPersona = null; ui.novaFalta = null; scrollTo({ top: 0 }); return true; },
+  'tanca-fitxa': () => { ui.vista = ui.fitxaDe || 'mes'; ui.fitxa = null; ui.editaPersona = null; scrollTo({ top: 0 }); return true; },
+  'falta-posa': d => {
+    const pr = faltesProposades().find(f => f.clau === d.k);
+    if (!pr) return true;
+    (E.faltes ||= []).push({ id: uid(), clau: pr.clau, persona: pr.persona, data: pr.data, motiu: pr.motiu, tipus: d.t === 'greu' ? 'greu' : 'lleu', estat: d.t === 'descarta' ? 'descartada' : 'confirmada', de: E.jo });
+    toast(d.t === 'descarta' ? 'Descartada' : `Falta ${d.t} posada a ${nom(pr.persona)}`);
+    return true;
+  },
+  'falta-tipus': d => { ui.novaFalta = { ...(ui.novaFalta || { motiu: '' }), tipus: d.t }; return true; },
+  'falta-afegeix': d => {
+    const nf = ui.novaFalta || { tipus: 'lleu', motiu: '' };
+    if (!nf.motiu.trim()) return toast('Escriu el motiu de la falta'), true;
+    (E.faltes ||= []).push({ id: uid(), persona: d.p, data: new Date().toISOString().slice(0, 10), motiu: nf.motiu.trim(), tipus: nf.tipus, estat: 'confirmada', de: E.jo });
+    ui.novaFalta = null;
+    toast(`Falta ${nf.tipus} posada a ${nom(d.p)}`);
+    return true;
+  },
+  'falta-treu': d => {
+    if (ui.confirma !== 'falta:' + d.id) { ui.confirma = 'falta:' + d.id; return true; }
+    ui.confirma = null;
+    // Si era una falta proposada per l'app, queda descartada perquè no torni a sortir.
+    E.faltes = (E.faltes || []).flatMap(f => f.id !== d.id ? [f] : f.clau ? [{ ...f, estat: 'descartada' }] : []);
+    toast('Falta treta'); return true;
+  },
+  'pals-de': d => { const v = E.pals[d.p]; E.pals[d.p] = Math.max(0, Math.min(MAX_PALS, (v ?? 0) + (v === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
+  'avisa-enquesta': d => {
+    const v = E.enquestes.find(x => x.id === d.v);
+    const han = new Set(v.opcions.flatMap(o => o.vots));
+    const falten = E.persones.filter(x => !han.has(x.id)).map(x => x.id);
+    if (!falten.length) return toast('Ja ha votat tothom'), true;
+    notifica('Falta el teu vot', `“${v.titol}”: vota abans del ${diaHora(v.fins).toLowerCase()}.`, falten, 'enquesta');
+    toast(`Avís enviat a ${falten.length} ${falten.length === 1 ? 'persona' : 'persones'}`);
+    return true;
+  },
+  'obre-assaig': () => { ui.nouAssaig = { data: '', lloc: 'Local de la colla', pals: PALS_PER_DEFECTE, avisa: true }; return true; },
   'tanca-assaig': () => { ui.nouAssaig = null; return true; },
   'crea-assaig': () => {
     const f = ui.nouAssaig;
     if (!f.data) return toast("Tria el dia i l'hora"), true;
     if (new Date(f.data) < new Date()) return toast("Aquest dia ja ha passat. Els assajos passats s'afegeixen des d'Assistència."), true;
     if (E.actes.some(a => a.data.slice(0, 10) === f.data.slice(0, 10))) return toast('Aquest dia ja hi ha un assaig'), true;
-    const acte = { id: uid(), data: f.data, lloc: f.lloc.trim() || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
+    const acte = { id: uid(), data: f.data, lloc: f.lloc.trim() || 'Local de la colla', pals: palsNum(f.pals), temporada: temporadaActual(), resposta: {}, llista: null };
     E.actes.push(acte);
     if (f.avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
     ui.nouAssaig = null;
@@ -1544,9 +1740,10 @@ const accions = {
     if (!f.titol.trim()) return toast('Escriu la pregunta'), true;
     if (opcions.length < 2) return toast('Posa-hi almenys dues opcions'), true;
     const hores = opcions.filter(o => o.data).map(o => o.data).sort();
-    const fins = hores[0] || new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 16);
+    if (f.fins && new Date(f.fins) <= new Date()) return toast('El termini per votar ja ha passat'), true;
+    const fins = f.fins || finsPerDefecte(hores[0]);
     opcions.sort((a, b) => (a.data ? 0 : 1) - (b.data ? 0 : 1) || (a.data || '').localeCompare(b.data || ''));
-    E.enquestes.unshift({ id: uid(), titol: f.titol.trim(), lloc: hores.length ? (f.lloc.trim() || 'Local de la colla') : '', multi: f.multi, fins, tancada: false, de: E.jo, opcions });
+    E.enquestes.unshift({ id: uid(), titol: f.titol.trim(), lloc: hores.length ? (f.lloc.trim() || 'Local de la colla') : '', multi: f.multi, fins, tancada: false, de: E.jo, temporada: temporadaActual(), opcions });
     notifica('Nova enquesta', `${f.titol.trim()} Vota a l'app.`, null, 'enquesta');
     ui.form = formBuit(); ui.formObert = false;
   },
@@ -1627,6 +1824,7 @@ const accions = {
       E.persones = E.persones.filter(y => y.id !== d.id);
       if (altres.length) { x.temporades = altres; (E.altres ||= []).push(x); }
       if (!E.persones.some(x => x.cap)) E.persones[0].cap = true;
+      if (ui.vista === 'fitxa') { ui.vista = ui.fitxaDe || 'mes'; ui.fitxa = null; }
       if (E.jo === d.id) E.jo = (E.persones.find(x => x.cap) || E.persones[0]).id;
       ui.marques = null;
     }
@@ -1737,9 +1935,9 @@ const accions = {
   'tria-dia': d => { ui.dia = d.d; ui.cerca = ''; return true; },
   mes: d => { const [a, m] = ui.mes.split('-').map(Number); const n = new Date(a, m - 1 + +d.d, 1); ui.mes = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; return true; },
   'nou-acte': () => {
-    const c = ui.calAssaig || { hora: '20:00', lloc: 'Local de la colla', avisa: true };
+    const c = ui.calAssaig || { hora: '20:00', lloc: 'Local de la colla', pals: PALS_PER_DEFECTE, avisa: true };
     if (!c.hora) return toast("Tria l'hora"), true;
-    const acte = { id: uid(), data: `${ui.dia}T${c.hora}`, lloc: c.lloc.trim() || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
+    const acte = { id: uid(), data: `${ui.dia}T${c.hora}`, lloc: c.lloc.trim() || 'Local de la colla', pals: palsNum(c.pals), temporada: temporadaActual(), resposta: {}, llista: null };
     E.actes.push(acte);
     const avisa = c.avisa && new Date(acte.data) > new Date();
     if (avisa) notifica('Assaig nou', `Assaig: ${diaHora(acte.data)}, ${acte.lloc}. Digues si hi seràs.`, null, 'assaig');
@@ -1784,7 +1982,8 @@ document.addEventListener('click', async e => {
 // Els camps de text es guarden a mesura que s'escriu, perquè no es perdin en repintar.
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.ca) ui.calAssaig[t.dataset.ca] = t.type === 'checkbox' ? t.checked : t.value;
+  if (t.hasAttribute('data-nova-falta')) ui.novaFalta = { ...(ui.novaFalta || { tipus: 'lleu' }), motiu: t.value };
+  else if (t.dataset.ca) ui.calAssaig[t.dataset.ca] = t.type === 'checkbox' ? t.checked : t.value;
   else if (t.dataset.na) ui.nouAssaig[t.dataset.na] = t.type === 'checkbox' ? t.checked : t.value;
   else if (t.dataset.f === 'avis') ui.avis = t.value;
   else if (t.dataset.f === 'multi') ui.form.multi = t.checked;

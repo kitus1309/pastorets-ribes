@@ -456,3 +456,20 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .fila-membre { flex-wrap: wrap; row-gap: 4px; }
 .fila-membre .cos { flex: 1 1 130px; min-width: 130px; }
 .accions-p { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+
+/* Pals que calen per a l'assaig (només ho veuen els caps) */
+.heroi-pals { margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.14); font-size: 13px; line-height: 1.35; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.heroi-pals .ic { width: 16px; height: 16px; }
+.heroi-pals span { flex-basis: 100%; opacity: .9; }
+.heroi-pals.falten { background: rgba(224, 69, 63, .9); }
+
+/* Fitxa d'un membre (caps) */
+.obre-fitxa { all: unset; display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.obre-fitxa .cos { flex: 1 1 130px; min-width: 0; }
+.obre-fitxa:focus-visible { outline: 2px solid var(--blau, #23477f); outline-offset: 4px; border-radius: 10px; }
+.fitxa-cap { display: flex; gap: 14px; align-items: center; }
+.fitxa-cap .cos { flex: 1; min-width: 0; }
+.fitxa-cap h1 { font-size: 22px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nova-falta { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,.08); }
+.nova-falta .xips-tria { margin-bottom: 8px; }
+.text-vermell { color: var(--vermell); }
