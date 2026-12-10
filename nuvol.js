@@ -20,10 +20,14 @@ function esclata(E) {
   const posa = (col, id, dades, persona = null) => r.set(clau(col, id), { col, id, persona, dades });
   E.persones.forEach(p => { const { id, ...d } = p; posa('persona', id, d); });
   E.actes.forEach(a => {
-    const { id, resposta, llista, ...d } = a;
+    const { id, resposta, llista, llistaText, ...d } = a;
     posa('acte', id, { ...d, teLlista: !!llista });
     Object.entries(resposta || {}).forEach(([pid, v]) => posa('resposta', `${id}|${pid}`, { acte: id, v }, pid));
-    Object.entries(llista || {}).forEach(([pid, v]) => posa('llista', `${id}|${pid}`, { acte: id, v }));
+    Object.entries(llista || {}).forEach(([pid, v]) => {
+      if (v === null || v === undefined) return;
+      const text = v === 'just' ? llistaText?.[pid] : undefined;
+      posa('llista', `${id}|${pid}`, { acte: id, v, ...(text ? { text } : {}) });
+    });
   });
   E.enquestes.forEach(e => {
     const { id, opcions, ...d } = e;
@@ -41,6 +45,7 @@ function esclata(E) {
   posa('config', 'funcions', E.funcions);
   posa('config', 'fonts', FONTS);
   posa('config', 'docs', DOCS);
+  if (E.temporada) posa('config', 'temporada', { full: E.temporada });
   return r;
 }
 
@@ -50,7 +55,12 @@ function ajunta(regs, local) {
   const actes = de('acte').map(r => { const { teLlista, ...d } = r.dades; return { id: r.id, ...d, resposta: {}, ...(teLlista ? { llista: {} } : {}) }; });
   const acte = Object.fromEntries(actes.map(a => [a.id, a]));
   de('resposta').forEach(r => { if (acte[r.dades.acte]) acte[r.dades.acte].resposta[r.persona] = r.dades.v; });
-  de('llista').forEach(r => { const a = acte[r.dades.acte]; if (a) (a.llista ||= {})[r.id.split('|')[1]] = r.dades.v; });
+  de('llista').forEach(r => {
+    const a = acte[r.dades.acte], pid = r.id.split('|')[1];
+    if (!a) return;
+    (a.llista ||= {})[pid] = r.dades.v;
+    if (r.dades.text) (a.llistaText ||= {})[pid] = r.dades.text;
+  });
   const enquestes = de('enquesta').map(r => ({ id: r.id, ...r.dades, opcions: r.dades.opcions.map(o => ({ ...o, vots: [] })) }));
   const enq = Object.fromEntries(enquestes.map(e => [e.id, e]));
   de('vot').forEach(r => enq[r.dades.enquesta]?.opcions.find(o => o.id === r.dades.opcio)?.vots.push(r.persona));
@@ -69,6 +79,7 @@ function ajunta(regs, local) {
     persones, actes, enquestes, quotes, pals, prefs,
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
+    temporada: cfg('temporada')?.full,
   };
 }
 
@@ -160,6 +171,9 @@ async function comença() {
   if (!E.persones.some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
   escolta();
   toast(`Hola, ${jo().nom}!`);
+  // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
+  NUVOL.db.functions.invoke('full', { body: { sincronitza: true } }).catch(() => {});
+  verificaCap(true);
   // Si ja havia donat permís, es torna a apuntar (per si ha canviat de sessió o de clau).
   if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
 }
@@ -173,6 +187,15 @@ function recordaCodi(codi) {
   const amb = `${location.pathname}#entra=${codi}`;
   if (ES_IOS && !INSTAL·LADA) history.replaceState(null, '', amb);
   else history.replaceState(null, '', location.pathname);
+}
+
+// Qui pot editar el full és cap de colla a l'app; qui no, no. Ho comprova el servidor amb el compte de Google.
+async function verificaCap(silenciós = false) {
+  if (!NUVOL.persona || typeof gTeToken !== 'function' || !gTeToken()) return;
+  const abans = !!jo()?.cap;
+  const { data } = await NUVOL.db.functions.invoke('full', { body: { verifica: true, googleToken: G.token } }).catch(() => ({}));
+  if (!data || (data.cap !== true && data.cap !== false)) return;
+  if (!silenciós || data.cap !== abans) toast(data.cap ? "Pots editar el full: tens permisos de cap de colla" : "El teu compte no pot editar el full: no tens permisos de cap");
 }
 
 async function arrencaNuvol() {

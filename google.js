@@ -72,6 +72,7 @@ async function gTriaFulls() {
       const c = compte(); c.fulls = [...new Set([...(c.fulls || []), ...ids])];
       const n = FONTS.filter(f => c.fulls.includes(f.doc)).length;
       desa(); toast(`${n} de ${FONTS.length} fulls connectats`);
+      if (typeof verificaCap === 'function') verificaCap();
       Object.keys(dadesFull).forEach(k => delete dadesFull[k]);
       pinta(false);
     });

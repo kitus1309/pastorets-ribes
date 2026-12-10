@@ -180,3 +180,13 @@ select cron.schedule('recordatori-assajos', '*/5 * * * *', $$
     body := '{"recordatori": true}'::jsonb
   );
 $$);
+
+-- El full d'assistència mana: la funció "full" el llegeix cada 5 minuts i posa l'assistència a l'app.
+select cron.unschedule('sincronitza-full') where exists (select 1 from cron.job where jobname = 'sincronitza-full');
+select cron.schedule('sincronitza-full', '*/5 * * * *', $$
+  select net.http_post(
+    url := 'https://hzktanyxbltbgbbyzrii.supabase.co/functions/v1/full',
+    headers := '{"Content-Type": "application/json"}'::jsonb,
+    body := '{"sincronitza": true}'::jsonb
+  );
+$$);

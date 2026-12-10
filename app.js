@@ -462,19 +462,20 @@ function passaLlista() {
   } else {
     ui.acte = a.id;
     if (!ui.marques || ui.marques.acte !== a.id) {
-      ui.marques = { acte: a.id, v: Object.fromEntries(E.persones.map(x => [x.id, a.llista ? !!a.llista[x.id] : a.resposta[x.id]?.v === 'si'])) };
+      ui.marques = { acte: a.id, v: Object.fromEntries(E.persones.map(x => [x.id, a.llista ? (a.llista[x.id] === true ? true : a.llista[x.id] === 'just' ? 'just' : false) : a.resposta[x.id]?.v === 'si'])) };
     }
     const m = ui.marques.v;
-    const n = Object.values(m).filter(Boolean).length;
-    const palsHi = Object.entries(m).filter(([, v]) => v).reduce((t, [id]) => t + (E.pals[id] || 0), 0);
+    const n = Object.values(m).filter(v => v === true).length;
+    const palsHi = Object.entries(m).filter(([, v]) => v === true).reduce((t, [id]) => t + (E.pals[id] || 0), 0);
     detall = `<div class="seccio"><h2>${esc(diaHora(a.data))}</h2>${a.llista ? '<span class="xip verd">Llista passada</span>' : '<span class="xip or">Per passar</span>'}</div>
       <div class="fila" style="margin:-4px 2px 10px">${fun('pals') ? `<span class="xip ${palsHi >= 8 ? 'verd' : 'or'}">${ic('pal')} ${palsHi} pals entre els que hi són</span>` : ''}<span style="flex:1"></span>${botoElimina('acte', a.id, "Elimina l'assaig")}</div>
       <div class="cerca">${ic('cerca')}<input type="search" placeholder="Busca algú…" data-cerca aria-label="Busca algú"></div>
+      <p class="minuscul" style="margin:0 2px 10px">Toca una persona per canviar-la: ${ic('ok')} hi és · <b>J</b> justificat (lesió, Erasmus…) · buit, no hi és.</p>
       <div class="files">${E.persones.map(x => {
         const r = a.resposta[x.id];
         return `<button class="fila-l" data-act="marca" data-p="${x.id}" data-nom="${esc(x.nom.toLowerCase())}">${av(x.id)}
           <span class="cos"><strong>${esc(x.nom)}</strong>${r?.v === 'no' ? `<span class="minuscul">Ha avisat que no${r.motiu ? ': ' + esc(r.motiu) : ''}</span>` : r?.v === 'si' ? '<span class="minuscul">Va dir que hi seria</span>' : ''}</span>
-          <span class="toc ${m[x.id] ? 'on' : ''}">${m[x.id] ? ic('ok') : ''}</span></button>`;
+          <span class="toc ${m[x.id] === true ? 'on' : m[x.id] === 'just' ? 'just' : ''}">${m[x.id] === true ? ic('ok') : m[x.id] === 'just' ? '<b>J</b>' : ''}</span></button>`;
       }).join('')}</div>
       <div class="fila" style="gap:8px"><button class="boto fantasma" data-act="tots" data-v="1">Tots</button><button class="boto fantasma" data-act="tots" data-v="0">Ningú</button>
       <button class="boto" style="flex:1" data-act="desa-llista">${ic('ok')} ${a.llista ? 'Desa els canvis' : 'Desa la llista'} (${n})</button></div>`;
@@ -843,6 +844,36 @@ function llegeixData(t) {
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}T20:00` : null;
 }
 
+// Passa la llista d'un assaig al full de la temporada actual (amb el compte de Google de qui la passa).
+// Si encara no hi ha columna per a aquest dia, s'aprofita la primera columna buida o “Per concretar”.
+async function escriuLlistaAlFull(a) {
+  const font = FONTS[0], full = temporadaActual();
+  const f = await gLlegeix(font.doc, full);
+  const cap = f[0] || [];
+  const dataA = a.data.slice(0, 10);
+  let col = cap.findIndex((h, j) => j > 0 && llegeixData(h)?.slice(0, 10) === dataA);
+  const ranges = [];
+  if (col < 0) {
+    col = cap.findIndex((h, j) => j > 0 && (!String(h).trim() || /per concretar/i.test(h)));
+    if (col < 0) col = Math.max(cap.length, 1);
+    const [Y, M, D] = dataA.split('-');
+    ranges.push({ range: `'${full}'!${lletraCol(col)}1`, values: [[`${+D}/${+M}/${Y}`]] });
+  }
+  const net = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  for (let i = 1; i < f.length; i++) {
+    const n = (f[i]?.[0] || '').trim();
+    if (!n || /^(ASSIST|PERCENT|PASTORETS)/i.test(n)) break;
+    const p = E.persones.find(x => net(x.nom) === net(n));
+    if (!p) continue;
+    const v = a.llista[p.id], actual = f[i][col] || '';
+    const nou = v === true ? 'SÍ' : v === 'just' ? (/LESI|ERASMUS|JUSTIF|MALALT|FEINA/i.test(actual) ? actual : (a.llistaText?.[p.id] || 'Justificat')) : 'NO';
+    if (nou !== actual) ranges.push({ range: `'${full}'!${lletraCol(col)}${i + 1}`, values: [[nou]] });
+  }
+  if (ranges.length) await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}/values:batchUpdate`,
+    { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: ranges }) });
+}
+const temporadaActual = () => E.temporada || FONTS[0]?.fulls?.[0];
+
 // Agafa la colla i l'assistència reals del full de la temporada actual.
 function importaColla() {
   const font = FONTS[0], full = font.fulls[0];
@@ -941,8 +972,8 @@ function seccioConnecta() {
         <button class="boto-google" data-act="connecta-google"><span class="g-logo">G</span> Inicia la sessió amb Google</button>
         <p class="minuscul" style="margin:10px 2px 0">L'app només podrà tocar els fulls de la colla que triïs. Ni veu ni toca res més del teu Drive ni del teu correu.${G.actiu ? '' : ' Al prototip, l\'inici de sessió és simulat.'}</p>`}
     </section>`;
-  if (!p.cap) return `<details class="historial" id="connecta" ${ui.connectaObert || c ? 'open' : ''} data-connecta><summary><span>Pots editar algun full a Google?</span>${ic('avall')}</summary>
-    <p class="minuscul" style="margin:-4px 2px 10px">Si tens permís d'edició en algun full, connecta el teu compte i el podràs editar des d'aquí.</p>${cos}</details>`;
+  if (!p.cap) return `<details class="historial" id="connecta" ${ui.connectaObert || c ? 'open' : ''} data-connecta><summary><span>Pots editar el full d'assistència?</span>${ic('avall')}</summary>
+    <p class="minuscul" style="margin:-4px 2px 10px">Els permisos de l'app són els del full: si el teu compte de Google pot editar el full d'assistència, en connectar-lo tindràs permisos de cap de colla.</p>${cos}</details>`;
   return `<div class="seccio" id="connecta"><h2>El teu compte de Google</h2><span class="xip ${c ? 'verd' : 'or'}">${c ? 'Connectat' : 'Sense connectar'}</span></div>${cos}`;
 }
 
@@ -1103,11 +1134,20 @@ const accions = {
   },
   pestanya: d => { ui.pestanya = d.p; return true; },
   'tria-acte': d => { ui.acte = d.a; return true; },
-  marca: d => { ui.marques.v[d.p] = !ui.marques.v[d.p]; return true; },
-  'desa-llista': () => {
+  marca: d => { const v = ui.marques.v[d.p]; ui.marques.v[d.p] = v === true ? 'just' : v === 'just' ? false : true; return true; },
+  'desa-llista': async () => {
     const a = E.actes.find(x => x.id === ui.acte);
+    if (nuvolActiu() && !gConnectat(FONTS[0]?.doc)) { toast('Connecta el teu compte de Google per passar llista: es desa al full'); accions['ves-connecta'](); return false; }
+    const abans = { ...(a.llista || {}) };
     a.llista = { ...ui.marques.v };
-    toast(`Llista desada: ${Object.values(a.llista).filter(Boolean).length} hi han estat`);
+    Object.keys(a.llistaText || {}).forEach(pid => { if (a.llista[pid] !== 'just') delete a.llistaText[pid]; });
+    try {
+      if (nuvolActiu()) await escriuLlistaAlFull(a);
+      toast(`Llista desada al full: ${Object.values(a.llista).filter(v => v === true).length} hi han estat`);
+    } catch (e) {
+      a.llista = abans;
+      toast(e.status === 403 ? 'El teu compte no pot editar el full' : "No s'ha pogut desar al full. Torna-ho a provar.");
+    }
     return true;
   },
   'avisa-sota': () => {
