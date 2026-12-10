@@ -1506,6 +1506,10 @@ const accions = {
     if (o.data) {
       const acte = { id: uid(), data: o.data, lloc: v.lloc || 'Local de la colla', temporada: temporadaActual(), resposta: {}, llista: null };
       o.vots.forEach(pid => acte.resposta[pid] = { v: 'si', motiu: '' });
+      // Qui va votar «No puc» (i no l'opció guanyadora) queda apuntat amb «No hi seré».
+      v.opcions.filter(x => x.text && /^\s*no\s+(puc|podr)/i.test(x.text)).forEach(x => x.vots.forEach(pid => {
+        if (!acte.resposta[pid]) acte.resposta[pid] = { v: 'no', motiu: 'Ho va dir a l’enquesta' };
+      }));
       E.actes.push(acte);
       text = `Assaig: ${diaHora(o.data)}, ${acte.lloc}.`;
       notifica('Assaig fixat', text, null, 'assaig');
