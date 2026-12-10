@@ -942,8 +942,7 @@ function vistaMes() {
     <section class="carta" style="display:flex;gap:14px">
       <span class="icona-q">${ic('mobil')}</span>
       <div class="sub"><strong>Android:</strong> menú del Chrome (⋮) → “Afegeix a la pantalla d'inici”.<br><strong>iPhone:</strong> al Safari, botó de compartir → “Afegeix a la pantalla d'inici”.</div>
-    </section>
-    <button class="boto ample fantasma" data-act="reinicia">${ic('reinicia')} Torna a les dades inventades del principi</button>`;
+    </section>`;
 }
 
 

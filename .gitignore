@@ -2,3 +2,4 @@
 .env.*
 *.local
 propostes-logo/
+supabase/.temp/
