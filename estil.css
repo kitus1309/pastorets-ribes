@@ -434,3 +434,11 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .icona-compartir svg { width: 18px; height: 18px; vertical-align: -3px; }
 
 .toc.just { background: #e9b949; border-color: #e9b949; color: #fff; font-size: 13px; }
+
+.just-demana { display: flex; gap: 10px; align-items: flex-start; margin: 10px 2px 0; font-size: 14px; line-height: 1.35; cursor: pointer; }
+.just-demana input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: #e9b949; }
+.just-fins { display: flex; flex-direction: column; gap: 6px; margin: 10px 2px 0; font-size: 13px; }
+.just-fins input { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12); color: inherit; }
+.just-estat { margin: 10px 2px 0; }
+.xips-tria { display: flex; flex-wrap: wrap; gap: 8px; }
+.xips-tria .xip { cursor: pointer; border: 0; font: inherit; font-size: 13px; }

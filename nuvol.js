@@ -42,6 +42,7 @@ function esclata(E) {
   });
   Object.entries(E.pals || {}).forEach(([pid, n]) => { if (n) posa('pal', pid, { v: n }, pid); });
   Object.entries(E.prefs || {}).forEach(([pid, v]) => posa('prefs', pid, v, pid));
+  Object.entries(E.justificacions || {}).forEach(([k, estat]) => posa('justificacio', k, { estat }));
   posa('config', 'funcions', E.funcions);
   posa('config', 'fonts', FONTS);
   posa('config', 'docs', DOCS);
@@ -69,6 +70,7 @@ function ajunta(regs, local) {
   de('pagament').forEach(r => { if (quo[r.dades.quota]) quo[r.dades.quota].estat[r.persona] = r.dades.v; });
   const pals = Object.fromEntries(de('pal').map(r => [r.persona, r.dades.v]));
   const prefs = Object.fromEntries(de('prefs').map(r => [r.id, r.dades]));
+  const justificacions = Object.fromEntries(de('justificacio').map(r => [r.id, r.dades.estat]));
   const cfg = id => regs.get(clau('config', id))?.dades;
   const fonts = cfg('fonts'), docs = cfg('docs');
   if (fonts) FONTS.splice(0, FONTS.length, ...(fonts.llista || fonts));
@@ -76,7 +78,7 @@ function ajunta(regs, local) {
   return {
     ...Object.fromEntries(CAMPS_LOCALS.map(k => [k, local[k] || {}])),
     jo: NUVOL.persona, origen: 'nuvol',
-    persones, actes, enquestes, quotes, pals, prefs,
+    persones, actes, enquestes, quotes, pals, prefs, justificacions,
     avisos: de('avis').map(r => ({ id: r.id, ...r.dades })).sort((a, b) => (b.data || '').localeCompare(a.data || '')),
     funcions: cfg('funcions') || { enquestes: true, quotes: true, pals: true, avisos: true },
     temporada: cfg('temporada')?.full,
@@ -172,7 +174,7 @@ async function comença() {
   escolta();
   toast(`Hola, ${jo().nom}!`);
   // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
-  NUVOL.db.functions.invoke('full', { body: { sincronitza: true } }).catch(() => {});
+  sincronitzaFull();
   verificaCap(true);
   // Si ja havia donat permís, es torna a apuntar (per si ha canviat de sessió o de clau).
   if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
@@ -187,6 +189,10 @@ function recordaCodi(codi) {
   const amb = `${location.pathname}#entra=${codi}`;
   if (ES_IOS && !INSTAL·LADA) history.replaceState(null, '', amb);
   else history.replaceState(null, '', location.pathname);
+}
+
+function sincronitzaFull(espera = 0) {
+  setTimeout(() => NUVOL.db?.functions.invoke('full', { body: { sincronitza: true } }).catch(() => {}), espera);
 }
 
 // Qui pot editar el full és cap de colla a l'app; qui no, no. Ho comprova el servidor amb el compte de Google.

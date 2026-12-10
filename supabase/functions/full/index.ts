@@ -1,6 +1,7 @@
-// Sincronització amb el full d'assistència de Google (el full és qui mana).
-// POST {sincronitza: true}            → el crida el cron cada 5 minuts. Llegeix la pestanya de la temporada actual
-//                                       (el full és compartit per enllaç) i posa a l'app l'assistència que hi ha al full.
+// Sincronització amb els fulls de Google (el full és qui mana).
+// POST {sincronitza: true}            → el crida el cron cada 5 minuts (i l'app en obrir-se). Llegeix les pestanyes
+//                                       del full d'assistència (temporades), l'assistència de la temporada actual i
+//                                       els pagaments del full d'economia, i ho posa a l'app.
 // POST {verifica: true, googleToken}  → un membre connectat amb Google: si el seu compte pot editar el full, és cap
 //                                       de colla a l'app; si no, no. Així, qui no pot editar el full no pot editar l'app.
 // Es desplega amb --no-verify-jwt: la verificació comprova ella mateixa la sessió de l'app.
@@ -38,31 +39,82 @@ function llegeixData(h: string): string | null {
   return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
 }
 
+type Font = { id: string; doc: string; fulls: string[]; [k: string]: unknown };
+const esPlantilla = (n: string) => /PLANTILLA/i.test(n);
+
 async function configuracio() {
   const { data } = await admin.from("registres").select("id, dades").eq("col", "config").in("id", ["fonts", "temporada"]);
-  const fonts = data?.find((r) => r.id === "fonts")?.dades;
-  const llista = (fonts?.llista || fonts || []) as { id: string; doc: string; fulls: string[] }[];
-  const assist = llista.find((f) => f.id === "assist") || llista[0];
-  const temporada = (data?.find((r) => r.id === "temporada")?.dades?.full as string) || assist?.fulls?.[0];
-  return { doc: assist?.doc as string, full: temporada as string };
+  const fontsReg = data?.find((r) => r.id === "fonts")?.dades;
+  const fonts = (fontsReg?.llista || fontsReg || []) as Font[];
+  const assist = fonts.find((f) => f.id === "assist") || fonts[0];
+  const economia = fonts.find((f) => f.id === "economia");
+  const triada = data?.find((r) => r.id === "temporada")?.dades?.full as string | undefined;
+  return { fonts, assist, economia, triada, doc: assist?.doc as string, full: (triada || assist?.fulls?.[0]) as string };
 }
 
-async function llegeixFull(doc: string, full: string): Promise<string[][]> {
-  const url = `https://docs.google.com/spreadsheets/d/${doc}/gviz/tq?tqx=out:json&headers=0&sheet=${encodeURIComponent(full)}`;
-  const t = await (await fetch(url)).text();
-  const j = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
-  if (j.status !== "ok") throw new Error("No s'ha pogut llegir el full");
-  return j.table.rows.map((r: { c: ({ v?: unknown; f?: string } | null)[] }) => (r.c || []).map((c) => (c ? String(c.f ?? c.v ?? "") : "").trim()));
+// Pestanyes d'un full compartit per enllaç (nom i gid), en l'ordre del full.
+async function pestanyes(doc: string): Promise<{ nom: string; gid: string }[]> {
+  const t = await (await fetch(`https://docs.google.com/spreadsheets/d/${doc}/htmlview`)).text();
+  const r: { nom: string; gid: string }[] = [];
+  for (const m of t.matchAll(/items\.push\(\{name: "((?:[^"\\]|\\.)*)", pageUrl: "[^"]*?gid=(-?\d+)/g)) {
+    let nom = m[1]; try { nom = JSON.parse(`"${m[1].replace(/\\x([0-9a-f]{2})/gi, "\\u00$1")}"`); } catch { /* es queda tal qual */ }
+    r.push({ nom, gid: m[2] });
+  }
+  return r;
 }
+
+// CSV tal com el veu la gent (sense que Google endevini tipus de columna).
+function llegeixCsv(t: string): string[][] {
+  const files: string[][] = []; let fila: string[] = [], cel = "", cometes = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (cometes) {
+      if (c === '"' && t[i + 1] === '"') { cel += '"'; i++; } else if (c === '"') cometes = false; else cel += c;
+    } else if (c === '"') cometes = true;
+    else if (c === ",") { fila.push(cel); cel = ""; }
+    else if (c === "\n") { fila.push(cel); files.push(fila.map((x) => x.trim())); fila = []; cel = ""; }
+    else if (c !== "\r") cel += c;
+  }
+  if (cel || fila.length) { fila.push(cel); files.push(fila.map((x) => x.trim())); }
+  return files;
+}
+async function llegeixFull(doc: string, gid: string): Promise<string[][]> {
+  const r = await fetch(`https://docs.google.com/spreadsheets/d/${doc}/export?format=csv&gid=${gid}`);
+  if (!r.ok) throw new Error(`No s'ha pogut llegir el full (${r.status})`);
+  return llegeixCsv(await r.text());
+}
+// La columna dels noms és la que diu “PASTORETS” a la capçalera (a la plantilla nova és la B).
+const colNoms = (cap: string[]) => Math.max(0, cap.findIndex((h) => /^PASTORETS$/i.test(h.trim())));
 
 async function sincronitza() {
-  const { doc, full } = await configuracio();
-  if (!doc || !full) return { error: "Sense full configurat" };
-  const f = await llegeixFull(doc, full);
+  const cfg = await configuracio();
+  if (!cfg.doc) return { error: "Sense full configurat" };
+  const resultat: Record<string, unknown> = {};
+
+  // 1. Temporades: les pestanyes del full (menys les plantilles). Una pestanya nova al davant passa a ser l'actual.
+  const pest = await pestanyes(cfg.doc);
+  const temporades = pest.filter((p) => !esPlantilla(p.nom)).map((p) => p.nom);
+  let full = cfg.full;
+  if (temporades.length && cfg.assist) {
+    const noves = temporades.filter((t) => !cfg.assist.fulls.includes(t));
+    if (noves.includes(temporades[0])) full = temporades[0];
+    if (!temporades.includes(full)) full = temporades[0];
+    if (JSON.stringify(temporades) !== JSON.stringify(cfg.assist.fulls)) {
+      const fonts = cfg.fonts.map((f) => (f === cfg.assist ? { ...f, fulls: temporades } : f));
+      await admin.from("registres").upsert({ col: "config", id: "fonts", persona: null, dades: fonts });
+    }
+    if (full !== cfg.triada) await admin.from("registres").upsert({ col: "config", id: "temporada", persona: null, dades: { full } });
+  }
+  resultat.temporada = full;
+  const gid = pest.find((p) => p.nom === full)?.gid;
+  if (!gid) return { ...resultat, error: "No trobo la pestanya de la temporada" };
+
+  const f = await llegeixFull(cfg.doc, gid);
   const cap = f[0] || [];
+  const cn = colNoms(cap);
   const noms: { fila: number; nom: string }[] = [];
   for (let i = 1; i < f.length; i++) {
-    const n = (f[i][0] || "").trim();
+    const n = (f[i][cn] || "").trim();
     if (!n || /^(ASSIST|PERCENT|PASTORETS)/i.test(n)) break;
     noms.push({ fila: i, nom: n });
   }
@@ -84,18 +136,19 @@ async function sincronitza() {
   }
 
   cap.forEach((h, j) => {
-    const data = j > 0 && llegeixData(h);
+    const data = j > cn && llegeixData(h);
     if (!data) return;
     const vals = noms.map((n) => valorCel(f[n.fila][j] || ""));
     // Una columna buida del tot (o que el full no deixa llegir) no esborra res.
     if (vals.every((v) => v === null)) return;
     let acte = actes.find((a) => String(a.dades?.data || "").slice(0, 10) === data);
     if (!acte) {
-      acte = { col: "acte", id: uid(), dades: { data: `${data}T20:00`, lloc: "Local de la colla", teLlista: true } };
+      acte = { col: "acte", id: uid(), dades: { data: `${data}T20:00`, lloc: "Local de la colla", teLlista: true, temporada: full } };
       actes.push(acte);
       canvis.push(acte);
-    } else if (!acte.dades?.teLlista) {
-      canvis.push({ col: "acte", id: acte.id, dades: { ...acte.dades, teLlista: true } });
+    } else if (!acte.dades?.teLlista || acte.dades?.temporada !== full) {
+      acte.dades = { ...acte.dades, teLlista: true, temporada: full };
+      canvis.push({ col: "acte", id: acte.id, dades: acte.dades });
     }
     noms.forEach((n, i) => {
       const pid = perNom.get(net(n.nom))!;
@@ -113,7 +166,71 @@ async function sincronitza() {
     if (error) throw error;
   }
   if (esborra.length) await admin.from("registres").delete().eq("col", "llista").in("id", esborra);
-  return { full, canvis: canvis.length, esborrats: esborra.length };
+  Object.assign(resultat, { canvis: canvis.length, esborrats: esborra.length });
+  if (cfg.economia) {
+    try { resultat.pagaments = await sincronitzaPagaments(cfg.economia, perNom); } catch (e) { resultat.pagaments = String(e); }
+  }
+  return resultat;
+}
+
+const diners = (s: string) => {
+  const t = String(s || "").replace(/[^\d,.-]/g, "");
+  if (!t) return null;
+  const n = parseFloat(/,\d{1,2}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, ""));
+  return isNaN(n) ? null : n;
+};
+
+// Pagaments: al full d'economia cada concepte és un bloc de columnes (títol a dalt, noms a sota i l'import al costat).
+// Qui hi surt amb un import més gran que zero ha pagat. Els conceptes nous del full es creen a l'app.
+export function blocsEconomia(f: string[][]) {
+  const blocs: { titol: string; col: number; files: { fila: number; nom: string; import: number | null }[] }[] = [];
+  const cap = f[0] || [];
+  cap.forEach((t, j) => {
+    if (!t.trim() || diners(t) !== null && !/[a-z]/i.test(t)) return;
+    const files = [];
+    for (let i = 1; i < f.length; i++) {
+      const n = (f[i]?.[j] || "").trim();
+      if (!n || /^TOTAL/i.test(n)) break;
+      files.push({ fila: i, nom: n, import: diners(f[i]?.[j + 1] || "") });
+    }
+    blocs.push({ titol: t.trim(), col: j, files });
+  });
+  return blocs;
+}
+
+async function sincronitzaPagaments(eco: Font, perNom: Map<string, string>) {
+  const pest = await pestanyes(eco.doc);
+  const gid = pest.find((p) => p.nom === eco.fulls?.[0])?.gid ?? pest[0]?.gid;
+  if (!gid) return "sense pestanya";
+  const blocs = blocsEconomia(await llegeixFull(eco.doc, gid));
+  const { data: regs } = await admin.from("registres").select("col, id, persona, dades").in("col", ["quota", "pagament"]);
+  const quotes = (regs || []).filter((r) => r.col === "quota");
+  const pags = new Map((regs || []).filter((r) => r.col === "pagament").map((r) => [r.id, r]));
+  const canvis: { col: string; id: string; persona: string | null; dades: unknown }[] = [];
+  const esborra: string[] = [];
+  for (const b of blocs) {
+    const fets = b.files.map((x) => ({ pid: perNom.get(net(x.nom)), import: x.import })).filter((x) => x.pid) as { pid: string; import: number | null }[];
+    // Les despeses i els blocs sense ningú de la colla no són quotes.
+    if (/DESPES/i.test(b.titol) || !fets.length) continue;
+    let q = quotes.find((x) => net(x.dades?.titol || "") === net(b.titol));
+    if (!q) {
+      const imports = fets.map((x) => x.import).filter((x): x is number => !!x && x > 0);
+      const moda = imports.sort((a, c) => imports.filter((v) => v === c).length - imports.filter((v) => v === a).length)[0] || 0;
+      q = { col: "quota", id: uid(), persona: null, dades: { titol: b.titol, import: moda, qui: fets.map((x) => x.pid), delFull: true } };
+      quotes.push(q);
+      canvis.push(q);
+    }
+    const pagat = new Set(fets.filter((x) => (x.import || 0) > 0).map((x) => x.pid));
+    for (const pid of pagat) {
+      const id = `${q.id}|${pid}`;
+      if (pags.get(id)?.dades?.v !== "confirmat") canvis.push({ col: "pagament", id, persona: pid, dades: { quota: q.id, v: "confirmat" } });
+    }
+    // Confirmat a l'app però no al full: el full mana.
+    for (const [id, r] of pags) if (id.startsWith(`${q.id}|`) && r.dades?.v === "confirmat" && !pagat.has(r.persona)) esborra.push(id);
+  }
+  if (canvis.length) { const { error } = await admin.from("registres").upsert(canvis); if (error) throw error; }
+  if (esborra.length) await admin.from("registres").delete().eq("col", "pagament").in("id", esborra);
+  return { canvis: canvis.length, esborrats: esborra.length };
 }
 
 async function verifica(req: Request, googleToken: string) {
