@@ -493,3 +493,7 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 .text-avis { align-items: flex-start; }
 .text-avis .cos { min-width: 0; }
 .alerta-text { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #fff4e0; color: #7a4a00; font-size: 13.5px; }
+
+/* Sense barres de desplaçament visibles, com en una app (es continua podent fer scroll). */
+html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
