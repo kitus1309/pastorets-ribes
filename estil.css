@@ -20,12 +20,15 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; }
+/* L'app no fa mai zoom: ni en tocar una casella (a l'iPhone, si la lletra és de menys de 16 px), ni amb dos dits, ni amb doble toc. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
 body {
   font-family: var(--font); background: var(--fons); color: var(--text);
   font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased;
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 button, input, select, textarea { font: inherit; color: inherit; }
+input, select, textarea { font-size: 16px !important; }
 button { cursor: pointer; }
 svg.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
@@ -51,7 +54,7 @@ svg.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-wid
 
 /* ---------- Estructura ---------- */
 main { max-width: 560px; margin: 0 auto; padding: 6px 18px 0; }
-.vista { animation: entra .28s ease both; }
+.vista { animation: entra .16s ease-out both; }
 @keyframes entra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .salutacio { margin: 10px 2px 18px; }
 .salutacio h1 { font-size: 26px; font-weight: 800; letter-spacing: -.025em; margin: 0; line-height: 1.15; }
@@ -244,6 +247,7 @@ textarea.entrada { min-height: 84px; resize: vertical; }
   flex: 1; border: 0; background: none; border-radius: 18px; padding: 8px 0 7px; min-height: 54px;
   display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 700; color: var(--text-3); position: relative;
 }
+body.teclat .menu, body.teclat .toast { visibility: hidden; }
 .menu button svg.ic { width: 22px; height: 22px; }
 .menu button.actiu { color: var(--blau); background: var(--blau-suau); }
 .menu .punt { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: var(--vermell); box-shadow: 0 0 0 2px #fff; }

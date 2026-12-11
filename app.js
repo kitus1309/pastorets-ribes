@@ -1381,7 +1381,8 @@ function cartaTemporades() {
 
 // Agafa la colla i l'assistència reals del full de la temporada actual.
 function importaColla() {
-  const font = FONTS[0], full = font.fulls[0];
+  const font = FONTS[0]; if (!font) return toast("No hi ha cap full de la colla connectat");
+  const full = font.fulls[0];
   const d = carregaFull(font, full);
   if (d.estat !== 'ok') { ui.esperaImport = d.estat === 'carregant'; toast(d.estat === 'carregant' ? 'Llegint el full… torna-hi en un moment' : "No s'ha pogut llegir el full"); return; }
   const f = d.files, cap = f[0];
@@ -1653,6 +1654,18 @@ function vistaMes() {
 
 // ---------- Pintar ----------
 const MENU = [['inici', 'Inici'], ['assajos', 'Assajos'], ['assistencia', 'Assistència'], ['quotes', 'Quotes'], ['mes', 'Més']];
+
+// Sense zoom: a l'iPhone el Safari no fa cas del user-scalable=no, i el zoom amb dos dits es para aquí.
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// Amb el teclat obert, el menú de baix i el toast s'amaguen (si no, el mòbil els mou amunt i avall) i tornen al seu lloc en tancar-lo.
+if (window.visualViewport) {
+  const teclat = () => document.body.classList.toggle('teclat',
+    innerHeight - visualViewport.height > 120 && !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select'));
+  visualViewport.addEventListener('resize', teclat);
+  document.addEventListener('focusin', () => setTimeout(teclat, 300));
+  document.addEventListener('focusout', () => setTimeout(teclat, 60));
+}
 
 // Mentre el dit és a la pantalla no es redibuixa res (si no, el toc es perdria i caldria tocar dues vegades).
 let DIT = false, ULTIM_TOC = 0;
