@@ -1006,6 +1006,30 @@ function llegeixData(t) {
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}T20:00` : null;
 }
 
+// ---------- Format del full ----------
+// Quan l'app escriu en caselles que no tenien format (columna o concepte nous), hi copia el format,
+// els desplegables i els colors condicionals del tros del costat, perquè quedi igual que la resta del full.
+async function propietatsFull(doc, full) {
+  const info = await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${doc}?fields=sheets.properties(sheetId,title,gridProperties)`);
+  const p = info.sheets.map(x => x.properties).find(x => x.title === full);
+  if (!p) throw new Error('No trobo la pestanya');
+  return { sheetId: p.sheetId, files: p.gridProperties?.rowCount || 0, cols: p.gridProperties?.columnCount || 0 };
+}
+// orig: { f0, f1, c0, c1 } (índexs des de 0, final exclòs); dest: { f0, c0 }. Si el full és massa petit, s'amplia.
+function copiaFormat(prop, orig, dest) {
+  const reqs = [];
+  const altF = orig.f1 - orig.f0, ampC = orig.c1 - orig.c0;
+  if (dest.c0 + ampC > prop.cols) reqs.push({ appendDimension: { sheetId: prop.sheetId, dimension: 'COLUMNS', length: dest.c0 + ampC - prop.cols } });
+  if (dest.f0 + altF > prop.files) reqs.push({ appendDimension: { sheetId: prop.sheetId, dimension: 'ROWS', length: dest.f0 + altF - prop.files } });
+  const source = { sheetId: prop.sheetId, startRowIndex: orig.f0, endRowIndex: orig.f1, startColumnIndex: orig.c0, endColumnIndex: orig.c1 };
+  const destination = { sheetId: prop.sheetId, startRowIndex: dest.f0, endRowIndex: dest.f0 + altF, startColumnIndex: dest.c0, endColumnIndex: dest.c0 + ampC };
+  for (const pasteType of ['PASTE_FORMAT', 'PASTE_CONDITIONAL_FORMATTING']) reqs.push({ copyPaste: { source, destination, pasteType } });
+  return reqs;
+}
+const aplicaFormat = (doc, reqs) => reqs.length
+  ? gApi(`https://sheets.googleapis.com/v4/spreadsheets/${doc}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: reqs }) })
+  : null;
+
 // Passa la llista d'un assaig al full de la temporada actual (amb el compte de Google de qui la passa).
 // Si encara no hi ha columna per a aquest dia, s'aprofita la primera columna buida o “Per concretar”.
 async function escriuLlistaAlFull(a) {
@@ -1018,7 +1042,16 @@ async function escriuLlistaAlFull(a) {
   const ranges = [];
   if (col < 0) {
     col = cap.findIndex((h, j) => j > cn && (!String(h).trim() || /per concretar/i.test(h)));
-    if (col < 0) col = Math.max(cap.length, 1);
+    if (col < 0) {
+      // No queda cap columna preparada: se n'agafa una de nova a la dreta i s'hi copia el format de l'últim assaig.
+      col = Math.max(cap.length, 1);
+      let orig = -1;
+      cap.forEach((h, j) => { if (j > cn && j < col && llegeixData(h)) orig = j; });
+      if (orig >= 0) {
+        const prop = await propietatsFull(font.doc, full);
+        await aplicaFormat(font.doc, copiaFormat(prop, { f0: 0, f1: Math.max(f.length, 1), c0: orig, c1: orig + 1 }, { f0: 0, c0: col }));
+      }
+    }
     const [Y, M, D] = dataA.split('-');
     ranges.push({ range: `'${full}'!${lletraCol(col)}1`, values: [[`${+D}/${+M}/${Y}`]] });
   }
@@ -1136,11 +1169,17 @@ async function escriuPagamentAlFull(q, pid, pagat) {
   const blocs = blocsEconomia(f);
   let b = blocs.find(x => netNom(x.titol) === netNom(q.titol));
   const ranges = [];
+  const formats = [];
+  let prop = null;
+  const props = async () => prop || (prop = await propietatsFull(font.doc, full));
   if (!b) {
     if (!pagat) return;
     let col = blocs.length ? Math.max(...blocs.map(x => x.col)) + 3 : 0;
     while (String(f[0]?.[col] || '').trim()) col += 3;
-    b = { titol: q.titol, col, files: [] };
+    // Concepte nou: el bloc (títol, noms i imports) agafa el format de l'últim concepte del full.
+    const model = blocs.reduce((m, x) => (!m || x.col > m.col ? x : m), null);
+    if (model) formats.push(...copiaFormat(await props(), { f0: 0, f1: Math.max(f.length, 2), c0: model.col, c1: model.col + 2 }, { f0: 0, c0: col }));
+    b = { titol: q.titol, col, files: [], nou: true };
     ranges.push({ range: `'${full}'!${lletraCol(col)}1`, values: [[q.titol]] });
   }
   const fila = b.files.find(x => netNom(x.nom) === netNom(nom(pid)));
@@ -1149,8 +1188,11 @@ async function escriuPagamentAlFull(q, pid, pagat) {
     if (!pagat) return;
     i = (b.files.at(-1)?.fila ?? 0) + 1;
     if (String(f[i]?.[b.col] || '').trim()) { const e = new Error('ple'); e.ple = true; throw e; }
+    // Persona nova al final d'un concepte: la fila agafa el format de la persona de sobre.
+    if (!b.nou && b.files.length) formats.push(...copiaFormat(await props(), { f0: i - 1, f1: i, c0: b.col, c1: b.col + 2 }, { f0: i, c0: b.col }));
     ranges.push({ range: `'${full}'!${lletraCol(b.col)}${i + 1}`, values: [[nom(pid)]] });
   }
+  await aplicaFormat(font.doc, formats);
   ranges.push({ range: `'${full}'!${lletraCol(b.col + 1)}${i + 1}`, values: [[pagat ? q.import : 0]] });
   await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}/values:batchUpdate`,
     { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: ranges }) });
