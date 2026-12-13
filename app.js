@@ -1474,9 +1474,14 @@ function cartaInvitacio() {
   return `<section class="carta invitacio">
     <div class="seccio" style="margin:0 0 6px"><h2>Invitació per a ${esc(n)}</h2><button class="treu" data-act="tanca-invitacio" aria-label="Tanca">${ic('no')}</button></div>
     <div class="codi-gran">${codi}</div>
-    <p class="minuscul" style="margin:0 0 12px">El codi serveix per entrar des de qualsevol mòbil. Si fas una invitació nova, l'anterior deixa de funcionar i es tanca la sessió on estigués oberta.</p>
+    <p class="minuscul" style="margin:0 0 12px">El codi serveix per entrar des de qualsevol mòbil. Tornar-lo a enviar no treu ningú de l'app.</p>
     <a class="boto" style="width:100%" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${ic('envia')} Envia-la per WhatsApp</a>
     <button class="boto sec" style="width:100%;margin-top:8px" data-act="copia-invitacio" data-t="${esc(text)}">${ic('copia')} Copia el missatge</button>
+    ${ui.confirma === 'codi-nou:' + pid
+      ? `<p class="minuscul" style="margin:12px 0 6px">${esc(n)} haurà de tornar a entrar amb el codi nou als mòbils on tingui l'app. Segur?</p>
+         <span class="confirma-elim"><button class="boto petit perill segur" data-act="codi-nou" data-p="${pid}">Sí, fes un codi nou</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span>`
+      : `<button class="boto petit fantasma" style="width:100%;margin-top:8px" data-act="demana-codi-nou" data-p="${pid}">Codi nou (tanca la sessió)</button>
+         <p class="minuscul" style="margin:4px 0 0">Només si ha perdut el mòbil o el codi l'ha vist qui no toca.</p>`}
   </section>`;
 }
 
@@ -2075,7 +2080,14 @@ const accions = {
     convida(d.p).then(codi => { if (codi) { ui.invitacio = { pid: d.p, codi }; pinta(false); document.querySelector('.invitacio')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
     return true;
   },
-  'tanca-invitacio': () => { ui.invitacio = null; return true; },
+  'demana-codi-nou': d => { ui.confirma = 'codi-nou:' + d.p; return true; },
+  'codi-nou': d => {
+    ui.confirma = null;
+    toast('Fent un codi nou…');
+    convida(d.p, true).then(codi => { if (codi) { ui.invitacio = { pid: d.p, codi }; ui.dispositius = null; pinta(false); toast('Codi nou fet: envia-li el missatge'); } });
+    return true;
+  },
+  'tanca-invitacio': () => { ui.invitacio = null; ui.confirma = null; return true; },
   'copia-invitacio': async d => { try { await navigator.clipboard.writeText(d.t); toast('Missatge copiat'); } catch { toast('No s’ha pogut copiar'); } return true; },
   'persona-edita': d => { ui.editaPersona = d.p; return true; },
   'persona-desa': async d => {

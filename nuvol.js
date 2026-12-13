@@ -262,7 +262,13 @@ async function arrencaNuvol() {
 }
 
 // Invitacions: un cap genera el codi d'un membre i l'envia per WhatsApp.
-async function convida(pid) {
+// Si el membre ja té codi, es reenvia el mateix (no es tanca cap sessió). Només amb `nou` se'n fa un de nou,
+// i aleshores el servidor tanca les sessions obertes d'aquesta persona.
+async function convida(pid, nou = false) {
+  if (!nou) {
+    const { data: ja } = await NUVOL.db.from('codis').select('codi').eq('persona', pid).maybeSingle();
+    if (ja?.codi) return ja.codi;
+  }
   const { data, error } = await NUVOL.db.rpc('nou_codi', { p_persona: pid });
   if (error) { toast('No s\'ha pogut crear la invitació'); return null; }
   return data;
