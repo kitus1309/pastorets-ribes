@@ -1,7 +1,7 @@
 // Sincronització amb els fulls de Google (el full és qui mana).
 // POST {sincronitza: true}            → el crida el cron cada 5 minuts (i l'app en obrir-se). Llegeix les pestanyes
 //                                       del full d'assistència (temporades), l'assistència de la temporada actual i
-//                                       els pagaments del full d'economia, i ho posa a l'app.
+//                                       els pagaments del full d'economia i les faltes, i ho posa a l'app.
 // POST {verifica: true, googleToken}  → un membre connectat amb Google: si el seu compte pot editar el full, és cap
 //                                       de colla a l'app; si no, no. Així, qui no pot editar el full no pot editar l'app.
 // Es desplega amb --no-verify-jwt: la verificació comprova ella mateixa la sessió de l'app.
@@ -196,6 +196,10 @@ async function sincronitza() {
   if (cfg.economia) {
     try { resultat.pagaments = await sincronitzaPagaments(cfg.economia, perNom, full); } catch (e) { resultat.pagaments = String(e); }
   }
+  const fontF = cfg.fonts.find((x) => x.id === "faltes");
+  if (fontF) {
+    try { resultat.faltes = await sincronitzaFaltes(fontF, perNom); } catch (e) { resultat.faltes = String(e); }
+  }
   return resultat;
 }
 
@@ -268,6 +272,85 @@ async function sincronitzaPagaments(eco: Font, perNom: Map<string, string>, actu
   }
   if (canvis.length) { const { error } = await admin.from("registres").upsert(canvis); if (error) throw error; }
   if (esborra.length) await admin.from("registres").delete().eq("col", "pagament").in("id", esborra);
+  return { canvis: canvis.length, esborrats: esborra.length };
+}
+
+// Faltes: al full, cada falta és una casella (“Falta Lleu” o “Falta Greu”) de la fila de la persona, sense data ni motiu.
+// Per això es compara quantes n'hi ha de cada tipus amb les que l'app sap que són al full (`alFull`).
+type Falta = { id: string; actualitzat?: string; dades: Record<string, unknown> };
+const TIPUS = ["lleu", "greu"] as const;
+export function recomptesFaltes(f: string[][]) {
+  const hi = f.findIndex((r) => r.some((c) => /^PASTORETS$/i.test(c.trim())));
+  if (hi < 0 || !f[hi].some((c) => /^FALTES$/i.test(c.trim()))) return null;
+  const cn = colNoms(f[hi]);
+  return f.slice(hi + 1).filter((r) => (r[cn] || "").trim()).map((r) => ({
+    nom: r[cn].trim(),
+    lleu: r.filter((c) => /^falta lleu$/i.test(c.trim())).length,
+    greu: r.filter((c) => /^falta greu$/i.test(c.trim())).length,
+  }));
+}
+// Què ha de canviar a l'app perquè les faltes d'una persona quadrin amb les del full.
+export function quadraFaltes(pid: string, full: { lleu: number; greu: number }, regs: Falta[], avui: string, nouId: () => string) {
+  const canvis: Falta[] = [], esborra: string[] = [];
+  const sobren: Falta[] = [], falten: string[] = [];
+  for (const t of TIPUS) {
+    const meves = regs.filter((r) => r.dades.tipus === t);
+    const alFull = meves.filter((r) => r.dades.alFull);
+    let dif = full[t] - alFull.length;
+    // N'hi ha de més al full: primer, les de l'app que esperaven passar-hi; la resta són noves.
+    for (const r of meves.filter((r) => r.dades.estat === "confirmada" && !r.dades.alFull)) {
+      if (dif <= 0) break;
+      canvis.push({ id: r.id, dades: { ...r.dades, alFull: true } }); dif--;
+    }
+    for (; dif > 0; dif--) falten.push(t);
+    // N'hi ha de menys: primer, les que ja s'havien tret a l'app; després, les que venien del full; després, les més noves.
+    const ordre = (r: Falta) => r.dades.estat !== "confirmada" ? 0 : !r.dades.de && !r.dades.clau ? 1 : 2;
+    const ordenades = alFull.slice().sort((a, b) => ordre(a) - ordre(b) || String(b.dades.data || "").localeCompare(String(a.dades.data || "")));
+    for (; dif < 0; dif++) {
+      const r = ordenades.shift()!;
+      if (r.dades.estat !== "confirmada") { const { alFull: _, ...d } = r.dades; canvis.push({ id: r.id, dades: d }); } else sobren.push(r);
+    }
+  }
+  // Una casella que passa de lleu a greu (o al revés) és la mateixa falta: conserva el motiu i la data.
+  for (const t of falten) {
+    const r = sobren.shift();
+    canvis.push(r ? { id: r.id, dades: { ...r.dades, tipus: t } }
+      : { id: nouId(), dades: { persona: pid, tipus: t, estat: "confirmada", motiu: "Posada al full", data: avui, alFull: true } });
+  }
+  // Les que l'app havia proposat queden descartades, perquè no les torni a proposar.
+  for (const r of sobren) {
+    const { alFull: _, ...d } = r.dades;
+    if (d.clau) canvis.push({ id: r.id, dades: { ...d, estat: "descartada" } }); else esborra.push(r.id);
+  }
+  return { canvis, esborra };
+}
+async function sincronitzaFaltes(font: Font, perNom: Map<string, string>) {
+  const pest = await pestanyes(font.doc);
+  const gid = pest.find((p) => p.nom === font.fulls?.[0])?.gid ?? pest[0]?.gid;
+  if (!gid) return "sense pestanya";
+  const files = recomptesFaltes(await llegeixFull(font.doc, gid));
+  if (!files) return "no trobo les columnes PASTORETS i FALTES";
+  const { data, error } = await admin.from("registres").select("id, dades, actualitzat").eq("col", "falta");
+  if (error) throw error;
+  const avui = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+  const canvis: Falta[] = [], esborra: string[] = [];
+  for (const x of files) {
+    const pid = perNom.get(net(x.nom));
+    if (!pid) continue;
+    const regs = ((data || []) as Falta[]).filter((r) => r.dades?.persona === pid);
+    // Si s'acaba de canviar a l'app, potser el full llegit encara és el d'abans: es mirarà a la passada següent.
+    if (regs.some((r) => Date.now() - Date.parse(r.actualitzat || "") < 3 * 60_000)) continue;
+    const q = quadraFaltes(pid, x, regs, avui, uid);
+    canvis.push(...q.canvis); esborra.push(...q.esborra);
+  }
+  if (canvis.length) {
+    const { error } = await admin.from("registres").upsert(canvis.map((c) => ({ col: "falta", id: c.id, persona: null, dades: c.dades })));
+    if (error) throw error;
+  }
+  if (esborra.length) {
+    const { error } = await admin.from("registres").delete().eq("col", "falta").in("id", esborra);
+    if (error) throw error;
+  }
   return { canvis: canvis.length, esborrats: esborra.length };
 }
 

@@ -971,7 +971,7 @@ function vistaFull() {
   ui.fullNom = full;
   const k = `${font.id}|${full}`;
   const d = carregaFull(font, full);
-  // El full de faltes és una còpia: les faltes es canvien des de la fitxa, no a les caselles.
+  // Des de l'app, les faltes es canvien a la fitxa (amb motiu i avís), no a les caselles.
   const cap = jo().cap && font.id !== 'faltes';
   const nEd = Object.keys(E.edicions[k] || {}).length + (E.filesNoves[k] || 0);
   const taula = ui.modeTaula;
@@ -993,7 +993,7 @@ function vistaFull() {
   }
   return `<div class="cap-full"><button class="boto petit fantasma" data-act="torna">${ic('chev', 'gira')} Tornar</button>
       <a class="boto petit sec" href="https://docs.google.com/spreadsheets/d/${font.doc}" target="_blank" rel="noopener">${ic('obre')} Obre a Google</a></div>
-    <div class="salutacio"><h1>${esc(font.titol)}</h1><p>${font.id === 'faltes' ? "Còpia de les faltes que hi ha a l'app." : cap ? 'Ho pots veure i canviar.' : 'Només lectura. Els caps de colla hi poden fer canvis.'} <span class="xip verd">${ic('directe')} En directe</span></p></div>
+    <div class="salutacio"><h1>${esc(font.titol)}</h1><p>${font.id === 'faltes' ? "Les faltes de l'app i les del full, sempre iguals." : cap ? 'Ho pots veure i canviar.' : 'Només lectura. Els caps de colla hi poden fer canvis.'} <span class="xip verd">${ic('directe')} En directe</span></p></div>
     ${font.fulls.length > 1 ? `<div class="selector-acte">${font.fulls.map(f => `<button class="${f === full ? 'actiu' : ''}" data-act="tria-full" data-f="${esc(f)}"><strong>${esc(f)}</strong></button>`).join('')}</div>` : ''}
     ${cap && (G.actiu ? !gConnectat(font.doc) : !compte()) ? `<button class="carta sync avis-connecta" data-act="ves-connecta"><span class="g-logo">G</span><span style="flex:1;text-align:left"><strong>Connecta el teu compte de Google</strong><span class="minuscul" style="display:block">Sense això, els canvis no arribaran al full. Toca per connectar-lo.</span></span>${ic('chev', 'chev')}</button>` : ''}
     <div class="pestanyes"><button class="${taula ? '' : 'actiu'}" data-act="mode-full" data-m="0">${ic('assistencia')} Resum</button><button class="${taula ? 'actiu' : ''}" data-act="mode-full" data-m="1">${ic('taula')} Taula</button></div>
@@ -1339,7 +1339,7 @@ function cartaFaltesPerRevisar() {
 }
 
 // ---------- Faltes al full ----------
-// L'app mana i el full de faltes n'és la còpia: cada falta ocupa una casella (“Falta Lleu” o “Falta Greu”) de la fila
+// Van en tots dos sentits: aquí, de l'app al full; del full a l'app ho fa la funció “full” cada 5 minuts. Cada falta ocupa una casella (“Falta Lleu” o “Falta Greu”) de la fila
 // de la persona. `alFull` diu si la falta ja hi és escrita; el que queda pendent s'hi passa quan obre l'app un cap amb
 // el full connectat. Només es toquen les caselles d'aquestes faltes: el que s'hagi escrit a mà al full no es perd.
 const TEXT_FALTA = { lleu: 'Falta Lleu', greu: 'Falta Greu' };
@@ -1392,7 +1392,8 @@ async function passaFaltesAlFull(avisant = false) {
     E.faltes = (E.faltes || []).flatMap(f => {
       if (!fetes.has(f.id)) return [f];
       const { alFull, ...d } = f;
-      return fetes.get(f.id) ? [{ ...d, alFull: true }] : d.estat === 'descartada' && !d.clau ? [] : [d];
+      // Les tretes es queden com a descartades: així el servidor sap que són recents i no les torna a agafar del full.
+      return [fetes.get(f.id) ? { ...d, alFull: true } : d];
     });
     desa();
     if (data.length) { delete dadesFull[`${font.id}|${full}`]; if (ui.vista === 'full' && ui.font === font.id) pinta(false); }
