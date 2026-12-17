@@ -497,3 +497,22 @@ body.sense-sessio #xip, body.sense-sessio #menu { display: none; }
 /* Sense barres de desplaçament visibles, com en una app (es continua podent fer scroll). */
 html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Filtres de la llista de la colla */
+.filtres-colla { padding: 14px; }
+.filtres-graella { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.filtre { min-width: 0; }
+.filtre-nom { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 0 2px 5px; }
+.filtre-tria { display: flex; gap: 3px; background: var(--fons); border-radius: 12px; padding: 3px; }
+.filtre-tria button { flex: 1; min-width: 0; min-height: 36px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.filtre-tria button span { font-weight: 500; font-size: 12.5px; opacity: .7; }
+.filtre-tria button.on { background: var(--blau); color: #fff; }
+.filtre-tria button:disabled { opacity: .45; cursor: default; }
+.filtres-peu { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.filtres-peu .enllac { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: 13.5px; font-weight: 650; color: var(--blau); cursor: pointer; }
+
+/* Faltes a la llista de la colla: un punt per falta */
+.faltes-punts { display: block; }
+.punts { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; margin: 0 4px 2px 2px; }
+.punts i { width: 10px; height: 10px; border-radius: 50%; background: #f08a1c; }
+.punts i.greu { background: #d42a2a; }

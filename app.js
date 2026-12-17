@@ -1595,31 +1595,39 @@ function resumDispositius() {
 }
 
 const palsDe = pid => { const n = E.pals[pid]; return n === undefined ? 'Pals: no ho ha dit' : n === 0 ? 'Cap pal' : n === 1 ? '1 pal' : `${n} pals`; };
-// Les faltes a la llista de la colla: “Cap falta”, “Faltes: 1 lleu · 1 greu”… En vermell si ja no pot sortir.
+// Les faltes a la llista de la colla: un punt per falta, taronja si és lleu i vermell si és greu.
 const faltesCurt = pid => {
-  const r = resumFaltes(pid), t = [r.lleus && `${r.lleus} ${r.lleus === 1 ? 'lleu' : 'lleus'}`, r.greus && `${r.greus} ${r.greus === 1 ? 'greu' : 'greus'}`].filter(Boolean).join(' · ');
-  return `<span class="minuscul ${r.fora ? 'text-vermell' : ''}" style="display:block">${t ? `Faltes: ${t}` : 'Cap falta'}${r.fora ? ' (no pot sortir)' : ''}</span>`;
+  const r = resumFaltes(pid), t = [r.lleus && `${r.lleus} ${r.lleus === 1 ? 'lleu' : 'lleus'}`, r.greus && `${r.greus} ${r.greus === 1 ? 'greu' : 'greus'}`].filter(Boolean).join(' i ');
+  if (!t) return '<span class="minuscul faltes-punts">Cap falta</span>';
+  return `<span class="minuscul faltes-punts ${r.fora ? 'text-vermell' : ''}">Faltes: <span class="punts" role="img" aria-label="${t}" title="${t}">${'<i class="lleu"></i>'.repeat(r.lleus)}${'<i class="greu"></i>'.repeat(r.greus)}</span>${r.fora ? ' No pot sortir' : ''}</span>`;
 };
-// Filtres de la llista de la colla (només caps). Els de l'app i els avisos surten quan ja se sap l'estat dels mòbils.
+// Filtres de la llista de la colla (només caps): a cada tema es pot triar Sí, No o res, i es poden combinar.
+// Si encara no se sap l'estat dels mòbils, els de l'app i els avisos surten desactivats.
 const filtresColla = () => [
-  ['tots', 'Tots', () => true],
-  ...(fun('faltes') ? [['faltes', 'Amb faltes', x => { const r = resumFaltes(x.id); return r.lleus + r.greus > 0; }]] : []),
-  ...(fun('pals') ? [['pals', 'Amb pals', x => E.pals[x.id] > 0], ['sense-pals', 'Sense pals', x => !E.pals[x.id]]] : []),
-  ...(ui.dispositius ? [
-    ['app', "Amb l'app", x => !!ui.dispositius[x.id]?.instal_lada], ['sense-app', "Sense l'app", x => !ui.dispositius[x.id]?.instal_lada],
-    ['avisos', 'Amb avisos', x => !!ui.dispositius[x.id]?.avisos], ['sense-avisos', 'Sense avisos', x => !ui.dispositius[x.id]?.avisos]] : []),
+  ...(fun('faltes') ? [['faltes', 'Té faltes', x => { const r = resumFaltes(x.id); return r.lleus + r.greus > 0; }, true]] : []),
+  ...(fun('pals') ? [['pals', 'Té pals', x => E.pals[x.id] > 0, true]] : []),
+  ['app', "Té l'app", x => !!ui.dispositius?.[x.id]?.instal_lada, !!ui.dispositius],
+  ['avisos', 'Té avisos', x => !!ui.dispositius?.[x.id]?.avisos, !!ui.dispositius],
 ];
+function cartaFiltres(filtres, mostrats) {
+  const tria = ui.filtresColla || {}, n = filtres.filter(f => f[3] && tria[f[0]]).length;
+  return `<section class="carta filtres-colla" role="group" aria-label="Filtra la colla"><div class="filtres-graella">${filtres.map(([k, t, te, sap]) => {
+    const si = E.persones.filter(te).length;
+    return `<div class="filtre"><span class="filtre-nom">${t}</span><div class="filtre-tria">${[['si', 'Sí', si], ['no', 'No', E.persones.length - si]].map(([v, l, q]) =>
+      `<button class="${sap && tria[k] === v ? 'on' : ''}" data-act="filtra-colla" data-f="${k}" data-v="${v}" aria-pressed="${sap && tria[k] === v}" aria-label="${t}: ${l}" ${sap ? '' : 'disabled'}>${l} <span>${sap ? q : '–'}</span></button>`).join('')}</div></div>`; }).join('')}</div>
+    ${n ? `<div class="filtres-peu"><span class="minuscul">Es mostren ${mostrats} de ${E.persones.length}</span><button class="enllac" data-act="filtra-colla" data-f="">Treu els filtres</button></div>` : ''}</section>`;
+}
 
 function seccioColla() {
   const cap = jo().cap;
   if (cap) carregaDispositius();
-  const filtres = cap ? filtresColla() : [], filtre = filtres.find(f => f[0] === ui.filtreColla) || filtres[0];
-  const gent = [...E.persones].sort(ordreColla).filter(x => !filtre || filtre[2](x));
+  const filtres = cap ? filtresColla() : [], tria = ui.filtresColla || {};
+  const gent = [...E.persones].sort(ordreColla).filter(x => filtres.every(([k, , te, sap]) => !sap || !tria[k] || te(x) === (tria[k] === 'si')));
   return `<div class="seccio"><h2>La colla (${E.persones.length})</h2>${cap ? `<button class="enllac" data-act="importa-colla">Importa-la del full</button>` : ''}</div>
     ${cap ? resumDispositius() : ''}
     ${ui.invitacio ? cartaInvitacio() : ''}
-    ${cap ? `<div class="xips-tria" role="group" aria-label="Filtra la colla" style="margin-bottom:10px">${filtres.map(f => `<button class="xip-tria ${f === filtre ? 'on' : ''}" style="padding:6px 12px" data-act="filtra-colla" data-f="${f[0]}" aria-pressed="${f === filtre}">${f[1]} (${E.persones.filter(f[2]).length})</button>`).join('')}</div>` : ''}
-    <div class="files">${cap && !gent.length ? '<p class="buit">No hi ha ningú amb aquest filtre.</p>' : ''}${gent.map(x => ui.confirma === 'persona:' + x.id ? `<div class="fila-l fila-confirma">${av(x.id)}
+    ${cap ? cartaFiltres(filtres, gent.length) : ''}
+    <div class="files">${cap && !gent.length ? '<p class="buit">No hi ha ningú amb aquests filtres.</p>' : ''}${gent.map(x => ui.confirma === 'persona:' + x.id ? `<div class="fila-l fila-confirma">${av(x.id)}
         <span class="cos"><strong>Vols treure ${esc(x.nom)} de la colla?</strong><span class="minuscul">Se li tancarà la sessió a l'app.</span></span>
         <span class="confirma-elim"><button class="boto petit perill segur" data-act="elimina" data-t="persona" data-id="${x.id}">Treu-lo</button><button class="boto petit fantasma" data-act="no-eliminis">No</button></span></div>`
       : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
@@ -1991,7 +1999,11 @@ const accions = {
   'afegeix-opcio': d => { ui.form.opcions.push({ t: d.t, v: '' }); return true; },
   'treu-opcio': d => { ui.form.opcions.splice(+d.i, 1); return true; },
   fitxa: d => { if (!jo().cap) return false; if (ui.vista !== 'fitxa') ui.fitxaY = scrollY; ui.fitxaDe = ui.vista === 'fitxa' ? ui.fitxaDe : ui.vista; ui.fitxa = d.p; ui.vista = 'fitxa'; ui.confirma = null; ui.editaPersona = null; ui.novaFalta = null; scrollTo({ top: 0 }); return true; },
-  'filtra-colla': d => { ui.filtreColla = d.f; return true; },
+  'filtra-colla': d => {
+    const t = ui.filtresColla || {};
+    ui.filtresColla = d.f ? { ...t, [d.f]: t[d.f] === d.v ? null : d.v } : {};
+    return true;
+  },
   'tanca-fitxa': () => { ui.vista = ui.fitxaDe || 'mes'; ui.fitxa = null; ui.editaPersona = null; scrollTo({ top: 0 }); return true; },
   'falta-posa': d => {
     const pr = faltesProposades().find(f => f.clau === d.k);
