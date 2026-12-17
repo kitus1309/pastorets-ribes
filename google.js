@@ -42,6 +42,8 @@ async function gDelServidor() {
     if (data.connectat && typeof verificaCap === 'function') verificaCap();
     pinta(false);
   }
+  // El que havia quedat pendent d'escriure al full de faltes.
+  if (data.connectat && typeof passaFaltesAlFull === 'function') setTimeout(passaFaltesAlFull);
   return !!data.connectat;
 }
 

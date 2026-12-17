@@ -971,7 +971,8 @@ function vistaFull() {
   ui.fullNom = full;
   const k = `${font.id}|${full}`;
   const d = carregaFull(font, full);
-  const cap = jo().cap;
+  // El full de faltes és una còpia: les faltes es canvien des de la fitxa, no a les caselles.
+  const cap = jo().cap && font.id !== 'faltes';
   const nEd = Object.keys(E.edicions[k] || {}).length + (E.filesNoves[k] || 0);
   const taula = ui.modeTaula;
   let cos;
@@ -979,7 +980,7 @@ function vistaFull() {
   else if (d.estat === 'error') cos = `<section class="carta" style="text-align:center"><p class="sub">No s'ha pogut llegir el full. Potser no hi ha connexió.</p><button class="boto sec" data-act="recarrega">Torna-ho a provar</button></section>`;
   else if (!taula) {
     const f = fullEditat(k, d);
-    cos = font.id === 'assist' ? panellAssist(k, f) : font.id === 'economia' ? panellEconomia(k, f) : panellEspera(k, f);
+    cos = font.id === 'assist' ? panellAssist(k, f) : font.id === 'economia' ? panellEconomia(k, f) : font.id === 'faltes' ? panellFaltes(f) : panellEspera(k, f);
   } else {
     const ed = E.edicions[k] || {};
     const files = fullEditat(k, d);
@@ -992,7 +993,7 @@ function vistaFull() {
   }
   return `<div class="cap-full"><button class="boto petit fantasma" data-act="torna">${ic('chev', 'gira')} Tornar</button>
       <a class="boto petit sec" href="https://docs.google.com/spreadsheets/d/${font.doc}" target="_blank" rel="noopener">${ic('obre')} Obre a Google</a></div>
-    <div class="salutacio"><h1>${esc(font.titol)}</h1><p>${cap ? 'Ho pots veure i canviar.' : 'Només lectura. Els caps de colla hi poden fer canvis.'} <span class="xip verd">${ic('directe')} En directe</span></p></div>
+    <div class="salutacio"><h1>${esc(font.titol)}</h1><p>${font.id === 'faltes' ? "Còpia de les faltes que hi ha a l'app." : cap ? 'Ho pots veure i canviar.' : 'Només lectura. Els caps de colla hi poden fer canvis.'} <span class="xip verd">${ic('directe')} En directe</span></p></div>
     ${font.fulls.length > 1 ? `<div class="selector-acte">${font.fulls.map(f => `<button class="${f === full ? 'actiu' : ''}" data-act="tria-full" data-f="${esc(f)}"><strong>${esc(f)}</strong></button>`).join('')}</div>` : ''}
     ${cap && (G.actiu ? !gConnectat(font.doc) : !compte()) ? `<button class="carta sync avis-connecta" data-act="ves-connecta"><span class="g-logo">G</span><span style="flex:1;text-align:left"><strong>Connecta el teu compte de Google</strong><span class="minuscul" style="display:block">Sense això, els canvis no arribaran al full. Toca per connectar-lo.</span></span>${ic('chev', 'chev')}</button>` : ''}
     <div class="pestanyes"><button class="${taula ? '' : 'actiu'}" data-act="mode-full" data-m="0">${ic('assistencia')} Resum</button><button class="${taula ? 'actiu' : ''}" data-act="mode-full" data-m="1">${ic('taula')} Taula</button></div>
@@ -1335,6 +1336,89 @@ function cartaFaltesPerRevisar() {
   return `<section class="carta destacada"><h3 style="margin:0 0 4px">Faltes per revisar (${ps.length})</h3>
     <p class="minuscul" style="margin:0 0 10px">L'app les ha trobat sola. Tria si és lleu o greu, o si no ho és. ${LLEUS_PER_GREU} lleus fan 1 greu; amb ${GREUS_FORA} greus no es pot sortir per la festa major.</p>
     ${ps.map(filaProposta).join('')}</section>`;
+}
+
+// ---------- Faltes al full ----------
+// L'app mana i el full de faltes n'és la còpia: cada falta ocupa una casella (“Falta Lleu” o “Falta Greu”) de la fila
+// de la persona. `alFull` diu si la falta ja hi és escrita; el que queda pendent s'hi passa quan obre l'app un cap amb
+// el full connectat. Només es toquen les caselles d'aquestes faltes: el que s'hagi escrit a mà al full no es perd.
+const TEXT_FALTA = { lleu: 'Falta Lleu', greu: 'Falta Greu' };
+const fontFaltes = () => FONTS.find(f => f.id === 'faltes');
+const tipusCelFalta = v => /^falta lleu$/i.test(String(v || '').trim()) ? 'lleu' : /^falta greu$/i.test(String(v || '').trim()) ? 'greu' : null;
+const faltaPendentFull = f => f.estat === 'confirmada' ? !f.alFull : !!f.alFull;
+// Les faltes del full, persona per persona.
+function llegeixFaltes(f) {
+  const hi = f.findIndex(r => r.some(c => /^PASTORETS$/i.test(String(c || '').trim())));
+  if (hi < 0) return null;
+  const net = (f[hi] || []).map(c => String(c || '').trim());
+  const cn = net.findIndex(c => /^PASTORETS$/i.test(c)), c0 = net.findIndex(c => /^FALTES$/i.test(c));
+  if (c0 < 0) return null;
+  // Les caselles de faltes van de “FALTES” fins a la columna següent amb títol (els recomptes).
+  const seg = net.findIndex((c, j) => j > c0 && c), c1 = seg < 0 ? c0 + 9 : seg;
+  const gent = [];
+  for (let i = hi + 1; i < f.length; i++) {
+    const n = String(f[i]?.[cn] || '').trim();
+    if (!n) continue;
+    const cels = Array.from({ length: c1 - c0 }, (_, j) => String(f[i][c0 + j] || '').trim()), t = cels.map(tipusCelFalta);
+    gent.push({ i, n, cels, lleus: t.filter(x => x === 'lleu').length, greus: t.filter(x => x === 'greu').length, noBalla: f[i].some(c => /^NO BALLA$/i.test(String(c || '').trim())) });
+  }
+  return { gent, c0 };
+}
+let faltesEnCurs = false, faltesRepeteix = false;
+async function passaFaltesAlFull(avisant = false) {
+  const font = fontFaltes();
+  if (!font || !nuvolActiu() || !jo()?.cap || !gConnectat(font.doc)) return;
+  if (faltesEnCurs) { faltesRepeteix = true; return; }
+  if (!(E.faltes || []).some(faltaPendentFull)) return;
+  faltesEnCurs = true;
+  try {
+    const full = font.fulls[0], L = llegeixFaltes(await gLlegeix(font.doc, full));
+    if (!L) throw new Error('format');
+    const data = [], fetes = new Map(), noHiCap = new Set();
+    // Primer les que es treuen, així deixen lloc a les noves.
+    const pendents = (E.faltes || []).filter(faltaPendentFull).sort((a, b) => (a.estat === 'confirmada') - (b.estat === 'confirmada'));
+    for (const f of pendents) {
+      const posar = f.estat === 'confirmada', x = persona(f.persona), fila = x && L.gent.find(g => netNom(g.n) === netNom(x.nom));
+      if (!fila) { if (posar) { if (x) noHiCap.add(x.nom); } else fetes.set(f.id, false); continue; }
+      const j = posar ? fila.cels.findIndex(c => !c) : fila.cels.map(tipusCelFalta).lastIndexOf(f.tipus);
+      if (j < 0) { if (posar) noHiCap.add(x.nom); else fetes.set(f.id, false); continue; }
+      fila.cels[j] = posar ? TEXT_FALTA[f.tipus] : '';
+      data.push({ range: `'${full}'!${lletraCol(L.c0 + j)}${fila.i + 1}`, values: [[fila.cels[j]]] });
+      fetes.set(f.id, posar);
+    }
+    if (data.length) await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${font.doc}/values:batchUpdate`,
+      { method: 'POST', body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }) });
+    // Mentre s'escrivia, les dades poden haver canviat: es marquen sobre les d'ara.
+    E.faltes = (E.faltes || []).flatMap(f => {
+      if (!fetes.has(f.id)) return [f];
+      const { alFull, ...d } = f;
+      return fetes.get(f.id) ? [{ ...d, alFull: true }] : d.estat === 'descartada' && !d.clau ? [] : [d];
+    });
+    desa();
+    if (data.length) { delete dadesFull[`${font.id}|${full}`]; if (ui.vista === 'full' && ui.font === font.id) pinta(false); }
+    if (avisant && noHiCap.size) toast(`Desada a l'app, però no hi ha lloc al full de faltes per a: ${[...noHiCap].join(', ')}`);
+  } catch (e) {
+    if (avisant) toast(e.status === 403 ? "Desada a l'app, però el teu compte no pot editar el full de faltes" : "Desada a l'app. No s'ha pogut escriure al full de faltes: es tornarà a provar");
+  } finally {
+    faltesEnCurs = false;
+    if (faltesRepeteix) { faltesRepeteix = false; passaFaltesAlFull(avisant); }
+  }
+}
+function panellFaltes(f) {
+  const L = llegeixFaltes(f), cap = jo().cap;
+  if (!L) return `<section class="carta"><p class="buit">No he trobat les faltes en aquest full.</p></section>`;
+  const amb = L.gent.filter(g => g.lleus || g.greus).sort((a, b) => b.greus - a.greus || b.lleus - a.lleus || a.n.localeCompare(b.n));
+  const suma = k => L.gent.reduce((s, g) => s + g[k], 0), n = cap ? (E.faltes || []).filter(faltaPendentFull).length : 0;
+  return `<div class="kpis">${kpi(suma('lleus'), 'faltes lleus')}${kpi(suma('greus'), 'faltes greus')}</div>
+    ${n ? `<section class="carta destacada"><strong>${n === 1 ? '1 canvi pendent' : `${n} canvis pendents`} de passar al full</strong>
+      <p class="minuscul" style="margin:4px 0 0">${gConnectat(fontFaltes().doc) ? "Es passaran sols quan es torni a obrir l'app." : "Es passaran sols quan obri l'app un cap que hi tingui connectat el full de faltes."}</p>
+      ${gConnectat(fontFaltes().doc) ? '' : '<button class="boto petit sec" style="margin-top:10px" data-act="ves-connecta">Connecta el full</button>'}</section>` : ''}
+    <section class="carta"><h3>Qui té faltes</h3>
+      ${cap ? '<div class="minuscul" style="margin-bottom:6px">Es posen i es treuen des de la fitxa de cada persona.</div>' : ''}
+      ${amb.map(g => { const p = persona(E.persones.find(x => netNom(x.nom) === netNom(g.n))?.id), obre = cap && p;
+        return `<${obre ? `button data-act="fitxa" data-p="${p.id}"` : 'div'} class="fila-l" style="padding:12px 0"><span class="cos"><strong>${esc(g.n)}</strong>${g.noBalla ? '<span class="minuscul text-vermell">No balla</span>' : ''}</span>
+        ${g.lleus ? `<span class="xip or">${g.lleus} ${g.lleus === 1 ? 'lleu' : 'lleus'}</span>` : ''}${g.greus ? `<span class="xip vermell">${g.greus} ${g.greus === 1 ? 'greu' : 'greus'}</span>` : ''}${obre ? ic('chev', 'chev') : ''}</${obre ? 'button' : 'div'}>`; }).join('') || '<p class="buit">Ningú no té cap falta.</p>'}
+    </section>`;
 }
 
 // ---------- Fitxa d'un membre (només caps) ----------
@@ -1895,7 +1979,7 @@ const accions = {
     if (!pr) return true;
     (E.faltes ||= []).push({ id: uid(), clau: pr.clau, persona: pr.persona, data: pr.data, motiu: pr.motiu, tipus: d.t === 'greu' ? 'greu' : 'lleu', estat: d.t === 'descarta' ? 'descartada' : 'confirmada', de: E.jo });
     toast(d.t === 'descarta' ? 'Descartada' : `Falta ${d.t} posada a ${nom(pr.persona)}`);
-    if (d.t !== 'descarta') avisaFalta(pr.persona, d.t, pr.motiu);
+    if (d.t !== 'descarta') { avisaFalta(pr.persona, d.t, pr.motiu); passaFaltesAlFull(true); }
     return true;
   },
   'falta-tipus': d => { ui.novaFalta = { ...(ui.novaFalta || { motiu: '' }), tipus: d.t }; return true; },
@@ -1906,14 +1990,16 @@ const accions = {
     ui.novaFalta = null;
     toast(`Falta ${nf.tipus} posada a ${nom(d.p)}`);
     avisaFalta(d.p, nf.tipus, nf.motiu.trim());
+    passaFaltesAlFull(true);
     return true;
   },
   'falta-treu': d => {
     if (ui.confirma !== 'falta:' + d.id) { ui.confirma = 'falta:' + d.id; return true; }
     ui.confirma = null;
     // Si era una falta proposada per l'app, queda descartada perquè no torni a sortir.
-    E.faltes = (E.faltes || []).flatMap(f => f.id !== d.id ? [f] : f.clau ? [{ ...f, estat: 'descartada' }] : []);
-    toast('Falta treta'); return true;
+    // Si ja és al full, també es guarda (descartada) fins que se n'hagi esborrat la casella.
+    E.faltes = (E.faltes || []).flatMap(f => f.id !== d.id ? [f] : f.clau || f.alFull || faltesEnCurs ? [{ ...f, estat: 'descartada' }] : []);
+    toast('Falta treta'); passaFaltesAlFull(true); return true;
   },
   'pals-de': d => { const v = E.pals[d.p]; E.pals[d.p] = Math.max(0, Math.min(MAX_PALS, (v ?? 0) + (v === undefined && +d.d < 0 ? 0 : +d.d))); return true; },
   'edita-text': d => { const t = E.textos?.[d.k] || {}, def = TEXT_AVIS[d.k]; ui.textEd = { k: d.k, titol: t.titol ?? def.titol, text: t.text ?? def.text }; ui.textCamp = 'text'; ui.textCaret = null; scrollTo({ top: 0 }); return true; },
