@@ -1286,13 +1286,13 @@ function cartaJustificacions() {
 }
 
 // ---------- Faltes (gomets) ----------
-// 3 lleus = 1 greu; 4 greus = no surt per la festa major (proposta del reglament, 26/11).
+// 4 lleus = 1 greu; 4 greus = no surt per la festa major (igual que les fórmules del full de faltes).
 // L'app proposa faltes soles i un cap les confirma (lleu o greu) o les descarta:
 //  · qui no va venir a un assaig sense haver dit «no hi seré» (ni tenir-ho justificat);
 //  · qui no va votar una enquesta abans del termini.
 // Només compta el que passa des que hi ha l'app (FALTES_DES).
 const FALTES_DES = '2026-12-11';
-const LLEUS_PER_GREU = 3, GREUS_FORA = 4;
+const LLEUS_PER_GREU = 4, GREUS_FORA = 4;
 const faltesDe = pid => (E.faltes || []).filter(f => f.persona === pid && f.estat === 'confirmada');
 function resumFaltes(pid) {
   const fs = faltesDe(pid), lleus = fs.filter(f => f.tipus === 'lleu').length, greus = fs.filter(f => f.tipus === 'greu').length;
