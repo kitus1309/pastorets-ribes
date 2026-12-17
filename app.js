@@ -1595,6 +1595,11 @@ function resumDispositius() {
 }
 
 const palsDe = pid => { const n = E.pals[pid]; return n === undefined ? 'Pals: no ho ha dit' : n === 0 ? 'Cap pal' : n === 1 ? '1 pal' : `${n} pals`; };
+// Les faltes a la llista de la colla: “Cap falta”, “Faltes: 1 lleu · 1 greu”… En vermell si ja no pot sortir.
+const faltesCurt = pid => {
+  const r = resumFaltes(pid), t = [r.lleus && `${r.lleus} ${r.lleus === 1 ? 'lleu' : 'lleus'}`, r.greus && `${r.greus} ${r.greus === 1 ? 'greu' : 'greus'}`].filter(Boolean).join(' · ');
+  return `<span class="minuscul ${r.fora ? 'text-vermell' : ''}" style="display:block">${t ? `Faltes: ${t}` : 'Cap falta'}${r.fora ? ' (no pot sortir)' : ''}</span>`;
+};
 
 function seccioColla() {
   const cap = jo().cap;
@@ -1608,7 +1613,7 @@ function seccioColla() {
       : ui.editaPersona === x.id ? `<div class="fila-l">${av(x.id)}
         <input class="entrada" style="flex:1;min-height:40px;padding:8px 12px" data-pnom value="${esc(x.nom)}" aria-label="Nom">
         <button class="boto petit" data-act="persona-desa" data-p="${x.id}">Desa</button></div>`
-      : `<div class="fila-l fila-membre">${cap ? `<button class="obre-fitxa" data-act="fitxa" data-p="${x.id}" aria-label="Fitxa de ${esc(x.nom)}">` : ''}${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap ? estatMobil(x.id) : ''}</span>${cap ? '</button>' : ''}
+      : `<div class="fila-l fila-membre">${cap ? `<button class="obre-fitxa" data-act="fitxa" data-p="${x.id}" aria-label="Fitxa de ${esc(x.nom)}">` : ''}${av(x.id)}<span class="cos"><strong>${esc(x.nom)}${x.id === E.jo ? ' <span class="minuscul">(tu)</span>' : ''}</strong>${cap && fun('pals') ? `<span class="minuscul">${palsDe(x.id)}</span>` : ''}${cap && fun('faltes') ? faltesCurt(x.id) : ''}${cap ? estatMobil(x.id) : ''}</span>${cap ? '</button>' : ''}
         <span class="accions-p">${cap && nuvolActiu() ? `<button class="treu" data-act="convida" data-p="${x.id}" aria-label="Envia la invitació a ${esc(x.nom)}">${ic('envia')}</button>` : ''}
         ${cap && esDev(x) ? `<span class="xip or">${ETIQUETA_ADMIN}</span>` : ''}${cap && !esDev(x) ? `<button class="xip ${x.cap ? 'or' : ''} xip-boto" data-act="persona-cap" data-p="${x.id}" aria-label="${x.cap ? 'Treu-li el càrrec de cap' : 'Fes-lo cap de colla'}">${x.cap ? 'Cap' : 'Fes-lo cap'}</button>
 ` : ''}${cap ? `<button class="treu" data-act="persona-edita" data-p="${x.id}" aria-label="Canvia el nom">${ic('llapis')}</button>
