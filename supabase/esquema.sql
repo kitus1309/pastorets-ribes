@@ -222,14 +222,24 @@ $$;
 revoke all on function public.marca_app(boolean) from public, anon;
 grant execute on function public.marca_app(boolean) to authenticated;
 
+-- Els caps veuen qui ha entrat i qui té els avisos; qui té l'app i l'últim cop, només el dev.
+create or replace function public.soc_dev() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select (r.dades->>'admin')::boolean from public.registres r
+    where r.col = 'persona' and r.id = public.la_meva_persona()), false)
+$$;
+
 drop function if exists public.estat_dispositius();
 create function public.estat_dispositius()
 returns table (persona text, instal_lada boolean, avisos boolean, vist timestamptz, vist_app timestamptz)
 language plpgsql security definer set search_path = public as $$
+declare v_dev boolean := public.soc_dev();
 begin
   if not public.soc_cap() then raise exception 'Només els caps'; end if;
   return query
-    select u.persona, bool_or(u.instal_lada), exists (select 1 from public.subscripcions s where s.persona = u.persona), max(u.vist), max(u.vist_app)
+    select u.persona, case when v_dev then bool_or(u.instal_lada) end,
+      exists (select 1 from public.subscripcions s where s.persona = u.persona),
+      case when v_dev then max(u.vist) end, case when v_dev then max(u.vist_app) end
     from public.usuaris u group by u.persona;
 end $$;
 grant execute on function public.estat_dispositius() to authenticated;

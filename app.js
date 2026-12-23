@@ -1573,7 +1573,7 @@ function cartaInvitacio() {
   </section>`;
 }
 
-// Qui té l'app instal·lada i els avisos activats (només ho veuen els caps).
+// Qui té els avisos activats (ho veuen els caps) i qui té l'app instal·lada (només el dev).
 function carregaDispositius() {
   if (ui.dispositius || ui.carregantDisp || !nuvolActiu() || !jo()?.cap) return;
   ui.carregantDisp = true;
@@ -1584,6 +1584,8 @@ function carregaDispositius() {
   }, () => { ui.carregantDisp = false; });
 }
 // El mòbil no avisa quan es desinstal·la l'app: es dedueix pel navegador (Android) o perquè fa dies que no s'obre.
+// Només ho veu el dev; el servidor tampoc no ho envia als caps.
+const veuApp = () => esDev(jo());
 const DIES_SENSE_APP = 14;
 function quanVist(d) {
   const dia = x => new Date(new Date(x).toDateString()), fa = Math.round((dia(Date.now()) - dia(d)) / 864e5);
@@ -1598,14 +1600,14 @@ function estatMobil(pid) {
   const d = ui.dispositius?.[pid];
   if (!ui.dispositius) return '';
   if (!d) return '<span class="minuscul disp no">Encara no ha entrat a l\'app</span>';
-  return `<span class="minuscul disp"><span class="${estatApp(d)[0]}">${estatApp(d)[1]}</span> · <span class="${d.avisos ? 'si' : 'no'}">${d.avisos ? '🔔 Avisos activats' : '🔕 Sense avisos'}</span>${d.vist ? ` · Últim cop: ${quanVist(d.vist)}` : ''}</span>`;
+  return `<span class="minuscul disp">${veuApp() ? `<span class="${estatApp(d)[0]}">${estatApp(d)[1]}</span> · ` : ''}<span class="${d.avisos ? 'si' : 'no'}">${d.avisos ? '🔔 Avisos activats' : '🔕 Sense avisos'}</span>${veuApp() && d.vist ? ` · Últim cop: ${quanVist(d.vist)}` : ''}</span>`;
 }
 function resumDispositius() {
   if (!ui.dispositius) return '';
   const ds = E.persones.map(x => ui.dispositius[x.id]);
   const app = ds.filter(d => d?.instal_lada).length, avisos = ds.filter(d => d?.avisos).length, fora = ds.filter(d => !d).length;
   const t = n => n === 1 ? 'té' : 'tenen';
-  return `<p class="minuscul" style="margin:-4px 2px 10px">📱 ${app} ${t(app)} l'app instal·lada · 🔔 ${avisos} ${t(avisos)} els avisos activats${fora ? ` · ${fora} encara no ${fora === 1 ? 'ha entrat' : 'han entrat'}` : ''}</p>`;
+  return `<p class="minuscul" style="margin:-4px 2px 10px">${veuApp() ? `📱 ${app} ${t(app)} l'app instal·lada · ` : ''}🔔 ${avisos} ${t(avisos)} els avisos activats${fora ? ` · ${fora} encara no ${fora === 1 ? 'ha entrat' : 'han entrat'}` : ''}</p>`;
 }
 
 const palsDe = pid => { const n = E.pals[pid]; return n === undefined ? 'Pals: no ho ha dit' : n === 0 ? 'Cap pal' : n === 1 ? '1 pal' : `${n} pals`; };
@@ -1620,7 +1622,7 @@ const faltesCurt = pid => {
 const filtresColla = () => [
   ...(fun('faltes') ? [['faltes', 'Té faltes', x => { const r = resumFaltes(x.id); return r.lleus + r.greus > 0; }, true]] : []),
   ...(fun('pals') ? [['pals', 'Té pals', x => E.pals[x.id] > 0, true]] : []),
-  ['app', "Té l'app", x => !!ui.dispositius?.[x.id]?.instal_lada, !!ui.dispositius],
+  ...(veuApp() ? [['app', "Té l'app", x => !!ui.dispositius?.[x.id]?.instal_lada, !!ui.dispositius]] : []),
   ['avisos', 'Té avisos', x => !!ui.dispositius?.[x.id]?.avisos, !!ui.dispositius],
 ];
 function cartaFiltres(filtres, mostrats) {
