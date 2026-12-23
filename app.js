@@ -353,11 +353,14 @@ function heroiActe(a) {
 const ES_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const INSTAL·LADA = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let PROMPTE_INSTAL·LA = null;
+let ESTAT_APP = INSTAL·LADA || null; // true: instal·lada · false: segur que no · null: no se sap
 addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); PROMPTE_INSTAL·LA = e;
+  // El navegador només ofereix instal·lar-la si no hi és: si la tenia, l'ha desinstal·lada.
+  if (!INSTAL·LADA) { ESTAT_APP = false; if (typeof marcaApp === 'function') marcaApp(); }
   if (ui.vista === 'inici' && !document.body.classList.contains('sense-sessio')) pinta(false);
 });
-addEventListener('appinstalled', () => { PROMPTE_INSTAL·LA = null; if (ui.vista === 'inici') pinta(false); });
+addEventListener('appinstalled', () => { PROMPTE_INSTAL·LA = null; ESTAT_APP = null; if (ui.vista === 'inici') pinta(false); });
 
 function cartaPrimersPassos() {
   if (typeof nuvolActiu === 'function' && !nuvolActiu()) return '';
@@ -1580,11 +1583,22 @@ function carregaDispositius() {
     if (ui.vista === 'mes') repinta();
   }, () => { ui.carregantDisp = false; });
 }
+// El mòbil no avisa quan es desinstal·la l'app: es dedueix pel navegador (Android) o perquè fa dies que no s'obre.
+const DIES_SENSE_APP = 14;
+function quanVist(d) {
+  const dia = x => new Date(new Date(x).toDateString()), fa = Math.round((dia(Date.now()) - dia(d)) / 864e5);
+  return fa <= 0 ? 'avui' : fa === 1 ? 'ahir' : `fa ${fa} dies`;
+}
+function estatApp(d) {
+  if (!d.instal_lada) return ['no', d.vist_app ? "📱 Ja no té l'app" : '📱 Sense instal·lar'];
+  if (d.vist_app && Date.now() - new Date(d.vist_app) > DIES_SENSE_APP * 864e5) return ['no', `📱 Potser ja no té l'app (no l'obre des de ${quanVist(d.vist_app)})`];
+  return ['si', "📱 Té l'app"];
+}
 function estatMobil(pid) {
   const d = ui.dispositius?.[pid];
   if (!ui.dispositius) return '';
   if (!d) return '<span class="minuscul disp no">Encara no ha entrat a l\'app</span>';
-  return `<span class="minuscul disp"><span class="${d.instal_lada ? 'si' : 'no'}">${d.instal_lada ? '📱 Té l\'app' : '📱 Sense instal·lar'}</span> · <span class="${d.avisos ? 'si' : 'no'}">${d.avisos ? '🔔 Avisos activats' : '🔕 Sense avisos'}</span></span>`;
+  return `<span class="minuscul disp"><span class="${estatApp(d)[0]}">${estatApp(d)[1]}</span> · <span class="${d.avisos ? 'si' : 'no'}">${d.avisos ? '🔔 Avisos activats' : '🔕 Sense avisos'}</span>${d.vist ? ` · Últim cop: ${quanVist(d.vist)}` : ''}</span>`;
 }
 function resumDispositius() {
   if (!ui.dispositius) return '';

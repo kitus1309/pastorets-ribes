@@ -197,19 +197,39 @@ $$);
 alter table public.usuaris add column if not exists instal_lada boolean not null default false;
 alter table public.usuaris add column if not exists vist timestamptz;
 
+-- Última vegada que s'ha obert amb l'app instal·lada. Per als que ja la tenien, es comença a comptar des de l'última entrada.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'usuaris' and column_name = 'vist_app') then
+    alter table public.usuaris add column vist_app timestamptz;
+    update public.usuaris set vist_app = coalesce(vist, now()) where instal_lada;
+  end if;
+end $$;
+
+-- La fan servir les versions velles de l'app que encara queden desades als mòbils: el "false" només vol dir "navegador".
 create or replace function public.marca_dispositiu(p_instal_lada boolean) returns void
 language sql security definer set search_path = public as $$
-  update public.usuaris set instal_lada = instal_lada or p_instal_lada, vist = now() where uid = auth.uid();
+  update public.usuaris set instal_lada = instal_lada or p_instal_lada, vist = now(),
+    vist_app = case when p_instal_lada then now() else vist_app end where uid = auth.uid();
 $$;
 grant execute on function public.marca_dispositiu(boolean) to authenticated;
 
-create or replace function public.estat_dispositius()
-returns table (persona text, instal_lada boolean, avisos boolean, vist timestamptz)
+-- true: s'obre instal·lada; false: el navegador confirma que no hi és (desinstal·lada); null: navegador, no se sap.
+create or replace function public.marca_app(p_estat boolean) returns void
+language sql security definer set search_path = public as $$
+  update public.usuaris set instal_lada = coalesce(p_estat, instal_lada), vist = now(),
+    vist_app = case when p_estat then now() else vist_app end where uid = auth.uid();
+$$;
+revoke all on function public.marca_app(boolean) from public, anon;
+grant execute on function public.marca_app(boolean) to authenticated;
+
+drop function if exists public.estat_dispositius();
+create function public.estat_dispositius()
+returns table (persona text, instal_lada boolean, avisos boolean, vist timestamptz, vist_app timestamptz)
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.soc_cap() then raise exception 'Només els caps'; end if;
   return query
-    select u.persona, bool_or(u.instal_lada), exists (select 1 from public.subscripcions s where s.persona = u.persona), max(u.vist)
+    select u.persona, bool_or(u.instal_lada), exists (select 1 from public.subscripcions s where s.persona = u.persona), max(u.vist), max(u.vist_app)
     from public.usuaris u group by u.persona;
 end $$;
 grant execute on function public.estat_dispositius() to authenticated;

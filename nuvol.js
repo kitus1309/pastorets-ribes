@@ -195,6 +195,16 @@ async function entraAmbCodi(codi) {
   } catch { pantallaEntrada('No s\'ha pogut entrar. Comprova la connexió.'); }
 }
 
+// Diu al servidor com s'obre l'app. El "segur que no la té" s'envia un sol cop.
+function marcaApp() {
+  if (!NUVOL.db || !NUVOL.persona) return;
+  const estat = ESTAT_APP;
+  if (estat === false) ESTAT_APP = null;
+  const torna = () => { if (estat === false) ESTAT_APP = false; };
+  NUVOL.db.rpc('marca_app', { p_estat: estat }).then(({ error }) => { if (error) torna(); }, torna);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) marcaApp(); });
+
 async function comença() {
   document.body.classList.remove('sense-sessio');
   await baixa();
@@ -206,7 +216,7 @@ async function comença() {
   // El permís de Google el guarda el servidor: es recull en obrir l'app (sense cap finestra de Google).
   if (G.actiu) gDelServidor().then(c => c && verificaCap(true), () => {}); else verificaCap(true);
   // Els caps poden veure qui té l'app instal·lada (i qui té els avisos activats).
-  NUVOL.db.rpc('marca_dispositiu', { p_instal_lada: typeof INSTAL·LADA !== 'undefined' && INSTAL·LADA }).then(() => {}, () => {});
+  marcaApp();
   // Si ja havia donat permís, es torna a apuntar (per si ha canviat de sessió o de clau).
   if ('Notification' in window && Notification.permission === 'granted') subscriuPush().catch(() => {});
 }
