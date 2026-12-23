@@ -352,15 +352,48 @@ function heroiActe(a) {
 // ---------- Primers passos: instal·lar l'app i activar els avisos ----------
 const ES_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const INSTAL·LADA = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Al mòbil, l'app només es fa servir instal·lada: al navegador només s'explica com instal·lar-la. A l'ordinador, com sempre.
+const CAL_INSTAL·LAR = !INSTAL·LADA && !!window.SUPABASE_CONFIG?.url
+  && (ES_IOS || /Android/.test(navigator.userAgent) || matchMedia('(pointer: coarse) and (hover: none)').matches);
+let ACABADA_INSTAL·LAR = false;
 let PROMPTE_INSTAL·LA = null;
 let ESTAT_APP = INSTAL·LADA || null; // true: instal·lada · false: segur que no · null: no se sap
 addEventListener('beforeinstallprompt', e => {
   e.preventDefault(); PROMPTE_INSTAL·LA = e;
   // El navegador només ofereix instal·lar-la si no hi és: si la tenia, l'ha desinstal·lada.
   if (!INSTAL·LADA) { ESTAT_APP = false; if (typeof marcaApp === 'function') marcaApp(); }
-  if (ui.vista === 'inici' && !document.body.classList.contains('sense-sessio')) pinta(false);
+  if (CAL_INSTAL·LAR ? document.querySelector('.pantalla-installa') : ui.vista === 'inici' && !document.body.classList.contains('sense-sessio')) pinta(false);
 });
-addEventListener('appinstalled', () => { PROMPTE_INSTAL·LA = null; ESTAT_APP = null; if (ui.vista === 'inici') pinta(false); });
+addEventListener('appinstalled', () => { PROMPTE_INSTAL·LA = null; ESTAT_APP = null; ACABADA_INSTAL·LAR = true; if (CAL_INSTAL·LAR || ui.vista === 'inici') pinta(false); });
+
+function pantallaInstalla() {
+  // A l'iPhone, l'adreça ha de portar el codi perquè la icona entri sola.
+  let codi = null; try { codi = localStorage.getItem(CODI_LOCAL); } catch {}
+  if (ES_IOS && codi && !/entra=/.test(location.hash)) recordaCodi(codi);
+  document.body.classList.add('sense-sessio'); amagaArrencada();
+  const inst = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const comparteix = inst('M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2'), mes = inst('M4 4h16v16H4zM12 8v8M8 12h8'), fet = inst('M4 13l5 5L20 6'),
+    punts = inst('M12 5v.01M12 12v.01M12 19v.01'), casa = inst('M4 11l8-7 8 7v9H4zM10 20v-6h4v6');
+  const passos = ACABADA_INSTAL·LAR || PROMPTE_INSTAL·LA ? [] : ES_IOS ? [
+    ["Toca <strong>Compartir</strong><small>Si no hi és, toca primer els tres puntets ···</small>", comparteix],
+    ["Baixa i toca <strong>Afegir a la pantalla d'inici</strong>", mes],
+    ["Toca <strong>Afegir</strong>, a dalt", fet],
+    ["Obre l'app des de la <strong>icona nova</strong>", casa],
+  ] : [
+    ["Toca els <strong>tres puntets</strong> del navegador", punts],
+    ["Toca <strong>Instal·lar l'aplicació</strong> o <strong>Afegir a la pantalla d'inici</strong>", mes],
+    ["Obre l'app des de la <strong>icona nova</strong>", casa],
+  ];
+  $('#menu').innerHTML = '';
+  $('#vista').innerHTML = `<div class="pantalla-installa">
+      <img src="icona.svg" alt="" width="72" height="72">
+      <h1>Instal·la l'app</h1>
+      <p>${ACABADA_INSTAL·LAR ? "<strong>Ja està!</strong> Tanca aquesta pàgina i obre l'app des de la icona dels Pastorets." : `Hola, <strong>${esc(jo().nom)}</strong>! Per fer servir l'app al mòbil, primer instal·la-la.`}</p>
+      ${PROMPTE_INSTAL·LA && !ACABADA_INSTAL·LAR ? `<button class="boto" data-act="installa">${ic('mobil')} Instal·la l'app</button>` : ''}
+      ${passos.length ? `<ol>${passos.map(([t, i]) => `<li><span>${t}</span>${i}</li>`).join('')}</ol>` : ''}
+      <p class="minuscul">Si ja la tens instal·lada, tanca aquesta pàgina i obre-la des de la icona.</p>
+    </div>`;
+}
 
 function cartaPrimersPassos() {
   if (typeof nuvolActiu === 'function' && !nuvolActiu()) return '';
@@ -368,14 +401,6 @@ function cartaPrimersPassos() {
       <h3>Instal·la l'app al mòbil</h3>
       <p class="minuscul" style="margin:0 0 12px">Tindràs la icona a la pantalla d'inici i entraràs directament, sense codi.</p>
       <button class="boto" style="width:100%" data-act="installa">${ic('mobil')} Instal·la l'app</button>
-    </section>`;
-  if (!INSTAL·LADA && ES_IOS) return `<section class="carta destacada">
-      <h3>Posa l'app a la pantalla d'inici</h3>
-      <ol class="passos">
-        <li>Toca el botó de compartir <span class="icona-compartir" aria-hidden="true">${ic('compartir')}</span> de Safari, a baix de tot.</li>
-        <li>Tria <strong>“Afegeix a la pantalla d'inici”</strong> i toca <strong>“Afegeix”</strong>.</li>
-        <li>Obre l'app des de la icona nova. Entraràs directament, sense codi.</li>
-      </ol>
     </section>`;
   const perm = 'Notification' in window ? Notification.permission : 'cap';
   if (perm === 'default') return `<section class="carta destacada">
@@ -1081,7 +1106,7 @@ function errorGoogle(e, text) {
   if (tipus === 'popup_closed') return toast('Inici de sessió cancel·lat');
   if (tipus === 'popup_failed_to_open') return toast('El mòbil ha bloquejat la finestra de Google. Permet les finestres emergents i torna-ho a provar.');
   console.warn('Google:', e);
-  toast(`${text} (motiu: ${String(tipus).slice(0, 60)}).${INSTAL·LADA ? " Prova-ho des del navegador, fora de l'app instal·lada." : ''}`);
+  toast(`${text} (motiu: ${String(tipus).slice(0, 60)}).${INSTAL·LADA ? " Prova-ho des d'un ordinador." : ''}`);
 }
 const opcioJust = motiu => /erasmus/i.test(motiu || '') ? 'ERASMUS' : 'Lesió';
 
@@ -1558,7 +1583,7 @@ function importaColla() {
 
 function cartaInvitacio() {
   const { pid, codi } = ui.invitacio, n = nom(pid), url = enllaçInvitacio(codi);
-  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes:\n${url}\nObre l'enllaç i entraràs directament. Després segueix els passos que surten a dalt per instal·lar-la al mòbil i activar els avisos.`;
+  const text = `Hola, ${n}! Aquí tens l'app dels Pastorets de Ribes:\n${url}\nObre l'enllaç i segueix els passos per instal·lar-la al mòbil. Després obre-la des de la icona nova: entraràs directament i podràs activar els avisos.`;
   return `<section class="carta invitacio">
     <div class="seccio" style="margin:0 0 6px"><h2>Invitació per a ${esc(n)}</h2><button class="treu" data-act="tanca-invitacio" aria-label="Tanca">${ic('no')}</button></div>
     <div class="codi-gran">${codi}</div>
@@ -1853,6 +1878,7 @@ function repinta() {
 //  · si s'ha obert fa menys de 2 hores: entra tan ràpid com pot.
 const ARRENCADA_PRIMER = 3000, ARRENCADA_CURTA = 2000, ARRENCADA_RECENT = 2 * 60 * 60 * 1000;
 const arrencadaMin = (() => {
+  if (CAL_INSTAL·LAR) return 0; // la sencera es guarda per a l'app instal·lada
   try {
     const abans = +localStorage.getItem('pastorets-ultima-obertura') || 0;
     const marca = () => localStorage.setItem('pastorets-ultima-obertura', Date.now());
@@ -1870,6 +1896,7 @@ function amagaArrencada() {
 function pinta(anima = true) {
   // Amb el núvol actiu, no es dibuixa res fins que hi ha les dades de la colla (mai les del prototip).
   if (window.SUPABASE_CONFIG?.url && E.origen !== 'nuvol') return;
+  if (CAL_INSTAL·LAR) return jo() ? pantallaInstalla() : undefined;
   const p = jo();
   amagaArrencada();
   $('#qui').innerHTML = (nuvolActiu() ? [p] : E.persones).map(x => `<option value="${x.id}" ${x.id === E.jo ? 'selected' : ''}>${esc(x.nom)}${x.cap ? ` · ${x.admin ? ETIQUETA_ADMIN.toLowerCase() : 'cap de colla'}` : ''}</option>`).join('');
@@ -2332,6 +2359,8 @@ const accions = {
     PROMPTE_INSTAL·LA.prompt();
     const { outcome } = await PROMPTE_INSTAL·LA.userChoice;
     PROMPTE_INSTAL·LA = null;
+    if (outcome === 'accepted') ACABADA_INSTAL·LAR = true;
+    if (CAL_INSTAL·LAR) return pinta(false), true;
     if (outcome === 'accepted') toast("Instal·lada! Ja la tens a la pantalla d'inici.");
     return true;
   }

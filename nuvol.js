@@ -210,7 +210,7 @@ async function comença() {
   await baixa();
   if (!totes().some(p => p.id === NUVOL.persona)) { NUVOL.persona = null; return pantallaEntrada('El teu codi ja no és vàlid. Demana-ne un de nou.'); }
   escolta();
-  if (!NUVOL.deCopia) toast(`Hola, ${jo().nom}!`);
+  if (!NUVOL.deCopia && !CAL_INSTAL·LAR) toast(`Hola, ${jo().nom}!`);
   // El full mana: en obrir l'app es porta al moment el que hi hagi de nou al full (a més del cron de cada 5 minuts).
   sincronitzaFull();
   // El permís de Google el guarda el servidor: es recull en obrir l'app (sense cap finestra de Google).

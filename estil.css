@@ -516,3 +516,18 @@ html, body, * { scrollbar-width: none; -ms-overflow-style: none; }
 .punts { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; margin: 0 4px 2px 2px; }
 .punts i { width: 10px; height: 10px; border-radius: 50%; background: #f08a1c; }
 .punts i.greu { background: #d42a2a; }
+
+/* Al mòbil cal instal·lar l'app: tot en una pantalla, sense desplaçar */
+body:has(.pantalla-installa) { overflow: hidden; }
+#vista:has(.pantalla-installa) { padding-top: 0; padding-bottom: 0; }
+.pantalla-installa { max-width: 420px; margin: 0 auto; padding-top: 14px; text-align: center; }
+.pantalla-installa h1 { margin: 6px 0; font-size: 25px; }
+.pantalla-installa p { margin: 0 0 12px; font-size: 16.5px; line-height: 1.35; }
+.pantalla-installa .boto { width: 100%; margin-bottom: 14px; }
+.pantalla-installa ol { list-style: none; counter-reset: n; margin: 0 0 12px; padding: 0; text-align: left; display: grid; gap: 8px; }
+.pantalla-installa li { counter-increment: n; display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 11px 14px; font-size: 16.5px; line-height: 1.25; background: var(--carta); border-radius: 16px; box-shadow: var(--ombra); }
+.pantalla-installa li::before { content: counter(n); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--blau); color: #fff; font-weight: 800; }
+.pantalla-installa li small { display: block; font-size: 13.5px; color: var(--text-2); }
+.pantalla-installa li .ic { width: 30px; height: 30px; color: var(--blau); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pantalla-installa .minuscul { font-size: 13px; margin: 0; }
+@media (max-height: 600px) { .pantalla-installa { padding-top: 6px; } .pantalla-installa img { display: none; } .pantalla-installa h1 { font-size: 21px; } .pantalla-installa p { font-size: 15px; margin-bottom: 8px; } .pantalla-installa ol { gap: 5px; margin-bottom: 8px; } .pantalla-installa li { padding: 7px 12px; font-size: 15px; } }
